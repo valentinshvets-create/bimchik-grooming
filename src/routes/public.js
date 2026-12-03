@@ -1,0 +1,426 @@
+const express = require('express');
+const crypto = require('node:crypto');
+const {
+  getKyivNow,
+  addDays,
+  minutesToTime,
+  timeToMinutes,
+  getAvailableSlots,
+  getDaysAvailability,
+  getEligibleGroomers,
+  isGroomerFree,
+  computePriceQuote,
+} = require('../slots');
+
+function normalizePhone(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.length === 10 && digits.startsWith('0')) return `+38${digits}`;
+  if (digits.length === 12 && digits.startsWith('380')) return `+${digits}`;
+  return String(raw || '').trim();
+}
+
+function generateBookingCode(db) {
+  for (let i = 0; i < 20; i++) {
+    const num = crypto.randomInt(1000, 9999);
+    const code = `BM-${num}`;
+    const exists = db.prepare('SELECT 1 FROM bookings WHERE booking_code = ?').get(code);
+    if (!exists) return code;
+  }
+  return `BM-${Date.now().toString().slice(-5)}`;
+}
+
+function createPublicRouter(db) {
+  const router = express.Router();
+
+  router.get('/bootstrap', (req, res) => {
+    const kyivNow = getKyivNow();
+    const salons = db.prepare('SELECT * FROM salons WHERE active = 1 ORDER BY id ASC').all();
+    const groomers = db
+      .prepare(
+        `SELECT g.*, s.short_name AS primary_salon_name
+         FROM groomers g
+         LEFT JOIN salons s ON s.id = g.primary_salon_id
+         WHERE g.active = 1
+         ORDER BY g.sort_order ASC, g.id ASC`
+      )
+      .all();
+
+    const schedules = db
+      .prepare(
+        `SELECT gs.groomer_id, gs.day_of_week, gs.salon_id, gs.is_working, gs.start_min, gs.end_min, s.short_name AS salon_name
+         FROM groomer_schedules gs
+         JOIN salons s ON s.id = gs.salon_id
+         ORDER BY gs.day_of_week ASC`
+      )
+      .all();
+
+    const schedByGroomer = new Map();
+    for (const sc of schedules) {
+      if (!schedByGroomer.has(sc.groomer_id)) schedByGroomer.set(sc.groomer_id, []);
+      schedByGroomer.get(sc.groomer_id).push(sc);
+    }
+
+    const enrichedGroomers = groomers.map((g) => {
+      const gSched = schedByGroomer.get(g.id) || [];
+      const workingSalons = [...new Set(gSched.filter((x) => x.is_working).map((x) => x.salon_id))];
+      return {
+        ...g,
+        workingSalonIds: workingSalons,
+        schedule: gSched,
+      };
+    });
+
+    const services = db
+      .prepare('SELECT * FROM services WHERE active = 1 ORDER BY sort_order ASC, id ASC')
+      .all();
+
+    const addons = services.filter((s) => s.is_addon === 1);
+
+    res.json({
+      kyivNow,
+      salons,
+      groomers: enrichedGroomers,
+      services,
+      addons,
+    });
+  });
+
+  router.get('/availability/days', (req, res) => {
+    const salonId = Number(req.query.salonId);
+    const durationMin = Math.max(30, Math.min(240, Number(req.query.durationMin) || 120));
+    const petType = req.query.petType === 'cat' ? 'cat' : 'dog';
+    const groomerId = req.query.groomerId && req.query.groomerId !== 'any' ? Number(req.query.groomerId) : null;
+    const daysCount = Math.max(7, Math.min(31, Number(req.query.days) || 21));
+
+    if (!salonId) {
+      return res.status(400).json({ error: 'Оберіть салон' });
+    }
+
+    const { date: startDate } = getKyivNow();
+    const days = getDaysAvailability(db, {
+      salonId,
+      startDate,
+      days: daysCount,
+      durationMin,
+      petType,
+      groomerId,
+    });
+
+    res.json({ startDate, days });
+  });
+
+  router.get('/availability/slots', (req, res) => {
+    const salonId = Number(req.query.salonId);
+    const dateStr = String(req.query.date || '');
+    const durationMin = Math.max(30, Math.min(240, Number(req.query.durationMin) || 120));
+    const petType = req.query.petType === 'cat' ? 'cat' : 'dog';
+    const groomerId = req.query.groomerId && req.query.groomerId !== 'any' ? Number(req.query.groomerId) : null;
+
+    if (!salonId || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+      return res.status(400).json({ error: 'Невірний салон або дата' });
+    }
+
+    const data = getAvailableSlots(db, {
+      salonId,
+      dateStr,
+      durationMin,
+      petType,
+      groomerId,
+    });
+    res.json(data);
+  });
+
+  router.post('/bookings', (req, res) => {
+    const body = req.body || {};
+    const salonId = Number(body.salonId);
+    const dateStr = String(body.date || '');
+    const startMin = typeof body.startMin === 'number' ? body.startMin : timeToMinutes(body.startTime);
+    const petType = body.petType === 'cat' ? 'cat' : 'dog';
+    const petName = String(body.petName || '').trim().slice(0, 60);
+    const breedName = String(body.breedName || '').trim().slice(0, 100);
+    const petWeight = String(body.petWeight || '').trim().slice(0, 40);
+    const serviceId = body.serviceId ? Number(body.serviceId) : null;
+    const serviceMode = String(body.serviceMode || 'complex');
+    const addonIds = Array.isArray(body.addonIds) ? body.addonIds.map(Number).filter(Boolean) : [];
+    const isKitten = body.isKitten ? 1 : 0;
+    const hasMats = body.hasMats ? 1 : 0;
+    const clientName = String(body.clientName || '').trim().slice(0, 80);
+    const clientPhone = normalizePhone(body.clientPhone);
+    const clientNotes = String(body.clientNotes || '').trim().slice(0, 500);
+    const requestedGroomerId =
+      body.groomerId && body.groomerId !== 'any' ? Number(body.groomerId) : null;
+
+    if (!salonId || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+      return res.status(400).json({ error: 'Оберіть салон та дату візиту' });
+    }
+    if (!Number.isFinite(startMin) || startMin < 480 || startMin > 1260) {
+      return res.status(400).json({ error: 'Оберіть коректний час візиту' });
+    }
+    if (!clientName || clientName.length < 2) {
+      return res.status(400).json({ error: "Введіть ваше ім'я" });
+    }
+    if (clientPhone.replace(/\D/g, '').length < 10) {
+      return res.status(400).json({ error: 'Введіть коректний номер телефону' });
+    }
+
+    const service = serviceId
+      ? db.prepare('SELECT * FROM services WHERE id = ? AND active = 1').get(serviceId)
+      : null;
+
+    const addons = addonIds.length
+      ? db
+          .prepare(
+            `SELECT * FROM services WHERE id IN (${addonIds.map(() => '?').join(',')}) AND active = 1`
+          )
+          .all(...addonIds)
+      : [];
+
+    const kyivNow = getKyivNow();
+    if (dateStr < kyivNow.date || (dateStr === kyivNow.date && startMin < kyivNow.minutes + 15)) {
+      return res.status(400).json({ error: 'Цей час уже минув. Оберіть інший вільний слот.' });
+    }
+
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const eligible = getEligibleGroomers(db, {
+        salonId,
+        dateStr,
+        petType,
+        groomerId: requestedGroomerId,
+        service,
+      });
+
+      const preliminaryDur = service
+        ? computePriceQuote(service, { mode: serviceMode, tier: 'master', addons, isKitten: Boolean(isKitten) }).durationMin
+        : Math.max(60, Number(body.durationMin) || 120);
+
+      const endMin = startMin + preliminaryDur;
+
+      // Pick requested groomer or best available groomer (prefer master -> senior -> top unless requested)
+      let chosenGroomer = null;
+      const tierPriority = { master: 1, senior: 2, top: 3 };
+      const sortedEligible = [...eligible].sort(
+        (a, b) => (tierPriority[a.tier] || 9) - (tierPriority[b.tier] || 9)
+      );
+
+      for (const g of sortedEligible) {
+        if (isGroomerFree(db, g.id, salonId, dateStr, startMin, endMin)) {
+          chosenGroomer = g;
+          break;
+        }
+      }
+
+      if (!chosenGroomer) {
+        db.exec('ROLLBACK');
+        return res.status(409).json({
+          error: 'На жаль, цей слот щойно зайняли. Оберіть інший вільний час.',
+        });
+      }
+
+      const quote = service
+        ? computePriceQuote(service, {
+            mode: serviceMode,
+            tier: chosenGroomer.tier,
+            addons,
+            isKitten: Boolean(isKitten),
+          })
+        : {
+            totalPrice: Number(body.totalPrice) || 1100,
+            display: `${Number(body.totalPrice) || 1100} грн`,
+            durationMin: preliminaryDur,
+          };
+
+      const modeLabel =
+        service?.category === 'dog_complex'
+          ? serviceMode === 'hygiene'
+            ? 'Гігієнічний комплекс'
+            : 'Повний комплекс'
+          : service?.category === 'dog_wire'
+          ? serviceMode === 'trimming'
+            ? 'Тримінг'
+            : 'Стрижка'
+          : service?.category === 'cat'
+          ? serviceMode === 'comb'
+            ? 'Вичес котика'
+            : 'Повний комплекс (кіт)'
+          : service?.subcategory || 'Грумінг';
+
+      const finalBreed = breedName || service?.breed_name || (petType === 'cat' ? 'Котик' : 'Собака');
+      const finalWeight = petWeight || service?.weight_label || '';
+      const serviceTitle = service
+        ? `${modeLabel} · ${service.breed_name}${service.weight_label ? ` (${service.weight_label})` : ''}`
+        : String(body.serviceTitle || 'Повний комплекс грумінгу');
+
+      const addonsPayload = addons.map((a) => ({
+        id: a.id,
+        title: a.breed_name,
+        price: a.price_master || a.price_min || 0,
+      }));
+
+      const bookingCode = generateBookingCode(db);
+
+      const result = db
+        .prepare(
+          `INSERT INTO bookings (
+            booking_code, salon_id, groomer_id, date, start_min, end_min,
+            pet_type, pet_name, breed_name, pet_weight, service_id, service_mode,
+            service_title, addons_json, is_kitten, has_mats, total_price, price_display,
+            duration_min, client_name, client_phone, client_notes, status, created_by
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'client')`
+        )
+        .run(
+          bookingCode,
+          salonId,
+          chosenGroomer.id,
+          dateStr,
+          startMin,
+          startMin + quote.durationMin,
+          petType,
+          petName,
+          finalBreed,
+          finalWeight,
+          service ? service.id : null,
+          serviceMode,
+          serviceTitle,
+          JSON.stringify(addonsPayload),
+          isKitten,
+          hasMats,
+          quote.totalPrice,
+          quote.display,
+          quote.durationMin,
+          clientName,
+          clientPhone,
+          clientNotes
+        );
+
+      const created = db
+        .prepare(
+          `SELECT b.*, s.name AS salon_name, s.short_name AS salon_short_name, s.address AS salon_address,
+                  s.phone AS salon_phone, g.name AS groomer_name, g.tier AS groomer_tier, g.avatar_color AS groomer_color
+           FROM bookings b
+           JOIN salons s ON s.id = b.salon_id
+           JOIN groomers g ON g.id = b.groomer_id
+           WHERE b.id = ?`
+        )
+        .get(result.lastInsertRowid);
+
+      db.exec('COMMIT');
+      res.status(201).json({
+        booking: {
+          ...created,
+          start_time: minutesToTime(created.start_min),
+          end_time: minutesToTime(created.end_min),
+          addons: addonsPayload,
+        },
+      });
+    } catch (err) {
+      db.exec('ROLLBACK');
+      console.error('Create booking error:', err);
+      res.status(500).json({ error: 'Не вдалося створити запис. Спробуйте ще раз.' });
+    }
+  });
+
+  router.get('/bookings/lookup', (req, res) => {
+    const raw = String(req.query.q || '').trim();
+    if (!raw || raw.length < 4) {
+      return res.status(400).json({ error: 'Введіть номер телефону або код запису (наприклад BM-2601)' });
+    }
+
+    const digits = raw.replace(/\D/g, '');
+    const upper = raw.toUpperCase();
+    let rows = [];
+
+    if (upper.startsWith('BM-')) {
+      rows = db
+        .prepare(
+          `SELECT b.*, s.short_name AS salon_short_name, s.address AS salon_address, s.phone AS salon_phone,
+                  g.name AS groomer_name, g.tier AS groomer_tier
+           FROM bookings b
+           JOIN salons s ON s.id = b.salon_id
+           JOIN groomers g ON g.id = b.groomer_id
+           WHERE upper(b.booking_code) = ?
+           ORDER BY b.date DESC, b.start_min DESC`
+        )
+        .all(upper);
+    } else if (digits.length >= 7) {
+      const tail = digits.slice(-9);
+      rows = db
+        .prepare(
+          `SELECT b.*, s.short_name AS salon_short_name, s.address AS salon_address, s.phone AS salon_phone,
+                  g.name AS groomer_name, g.tier AS groomer_tier
+           FROM bookings b
+           JOIN salons s ON s.id = b.salon_id
+           JOIN groomers g ON g.id = b.groomer_id
+           WHERE replace(replace(replace(replace(b.client_phone, '+', ''), ' ', ''), '-', ''), '(', '') LIKE ?
+           ORDER BY b.date DESC, b.start_min DESC
+           LIMIT 20`
+        )
+        .all(`%${tail}`);
+    }
+
+    res.json({
+      bookings: rows.map((r) => ({
+        ...r,
+        start_time: minutesToTime(r.start_min),
+        end_time: minutesToTime(r.end_min),
+        addons: JSON.parse(r.addons_json || '[]'),
+      })),
+    });
+  });
+
+  router.post('/bookings/:code/cancel', (req, res) => {
+    const code = String(req.params.code || '').toUpperCase();
+    const booking = db.prepare('SELECT * FROM bookings WHERE upper(booking_code) = ?').get(code);
+    if (!booking) return res.status(404).json({ error: 'Запис не знайдено' });
+    if (['completed', 'cancelled'].includes(booking.status)) {
+      return res.status(400).json({ error: 'Цей запис уже не можна скасувати' });
+    }
+
+    db.prepare(
+      `UPDATE bookings SET status = 'cancelled', updated_at = CURRENT_TIMESTAMP WHERE id = ?`
+    ).run(booking.id);
+    res.json({ ok: true, booking_code: booking.booking_code });
+  });
+
+  router.get('/bookings/:code/calendar.ics', (req, res) => {
+    const code = String(req.params.code || '').toUpperCase();
+    const b = db
+      .prepare(
+        `SELECT b.*, s.name AS salon_name, s.address AS salon_address, s.phone AS salon_phone,
+                g.name AS groomer_name
+         FROM bookings b
+         JOIN salons s ON s.id = b.salon_id
+         JOIN groomers g ON g.id = b.groomer_id
+         WHERE upper(b.booking_code) = ?`
+      )
+      .get(code);
+    if (!b) return res.status(404).send('Not found');
+
+    const dt = b.date.replace(/-/g, '');
+    const fmtTime = (mins) =>
+      `${String(Math.floor(mins / 60)).padStart(2, '0')}${String(mins % 60).padStart(2, '0')}00`;
+
+    const ics = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//BIMCHIK//Grooming Dnipro//UK',
+      'BEGIN:VEVENT',
+      `UID:${b.booking_code}@bimchik.ua`,
+      `DTSTART;TZID=Europe/Kyiv:${dt}T${fmtTime(b.start_min)}`,
+      `DTEND;TZID=Europe/Kyiv:${dt}T${fmtTime(b.end_min)}`,
+      `SUMMARY:BIMCHIK Грумінг — ${b.pet_name || b.breed_name}`,
+      `LOCATION:${b.salon_address}`,
+      `DESCRIPTION:Код запису: ${b.booking_code}\\nПослуга: ${b.service_title}\\nМайстер: ${b.groomer_name}\\nОрієнтовна вартість: ${b.price_display}\\nТел: ${b.salon_phone}`,
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n');
+
+    res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="bimchik-${b.booking_code}.ics"`);
+    res.send(ics);
+  });
+
+  return router;
+}
+
+module.exports = { createPublicRouter };

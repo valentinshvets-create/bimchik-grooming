@@ -1,0 +1,1231 @@
+(() => {
+  const {
+    escapeHtml,
+    brandLogoHtml,
+    toast,
+    api,
+    formatDateHuman,
+    formatShortDate,
+    statusBadge,
+    tierBadge,
+    initials,
+  } = window.Bimchik;
+
+  const CAT_NOTES = {
+    dog_complex:
+      'У повний комплекс входить: купання, сушка, гігієнічна стрижка, підрізання і підпилювання кігтів, тримінг і чистка вушок, стрижка модельна. У гігієну: купання, сушка, кігті, вушка, гігієна та корекція морди за бажанням.',
+    dog_deshed:
+      'У повний комплекс входить: купання, сушка, гігієнічний догляд, підрізання і підпилювання кігтів, чистка вушок, експрес-линька, стрижка за потребою.',
+    dog_wire:
+      'Професійна стрижка або ручний тримінг для жорсткошерстих порід із повним гігієнічним доглядом.',
+    cat:
+      'У повний комплекс для кота входить: вичісування, знежирення шерсті, купання, сушка, гігієна, кігті, чистка вушок, повторне вичісування (від 2-х годин). Для кошенят знижка від -20%!',
+    extra:
+      'Окремі процедури, безпечне креативне фарбування та лікувально-профілактична озонотерапія (SPA).',
+  };
+
+  const state = {
+    kyivNow: null,
+    salons: [],
+    groomers: [],
+    services: [],
+    addons: [],
+    activePriceCat: 'dog_complex',
+    priceQuery: '',
+    teamSalonFilter: 'all',
+    // Booking wizard state
+    booking: {
+      step: 1,
+      salonId: null,
+      petType: 'dog',
+      serviceId: null,
+      serviceMode: 'complex', // complex | hygiene | trimming | comb
+      breedSearch: '',
+      customBreed: '',
+      addonIds: [],
+      isKitten: false,
+      hasMats: false,
+      groomerId: 'any',
+      daysSummary: [],
+      date: '',
+      slots: [],
+      slotsLoading: false,
+      startMin: null,
+      startTime: '',
+      clientName: '',
+      clientPhone: '',
+      petName: '',
+      clientNotes: '',
+      submitting: false,
+      createdBooking: null,
+    },
+  };
+
+  function getSelectedService() {
+    return state.services.find((s) => s.id === state.booking.serviceId) || null;
+  }
+
+  function getSelectedAddons() {
+    return state.addons.filter((a) => state.booking.addonIds.includes(a.id));
+  }
+
+  function calcQuoteForTier(service, tier = 'master') {
+    if (!service) return { totalPrice: 1100, display: '1100 грн', durationMin: 120 };
+    const mode = state.booking.serviceMode;
+    const addons = getSelectedAddons();
+    const isKitten = state.booking.isKitten;
+
+    let base = null;
+    let minP = null;
+    let maxP = null;
+
+    if (service.category === 'dog_complex') {
+      if (mode === 'hygiene' && service.price_hygiene) base = service.price_hygiene;
+      else if (tier === 'top' && service.price_top) base = service.price_top;
+      else if (tier === 'senior' && service.price_senior) base = service.price_senior;
+      else base = service.price_master || service.price_hygiene || 1000;
+      if (service.price_max && service.price_max > base && !service.price_senior && !service.price_top) {
+        minP = base;
+        maxP = service.price_max;
+      }
+    } else if (service.category === 'dog_wire') {
+      base = mode === 'trimming' ? service.price_trimming : service.price_master;
+    } else if (service.category === 'cat') {
+      if (mode === 'comb' && service.price_hygiene) base = service.price_hygiene;
+      else if (tier === 'top' && service.price_top) base = service.price_top;
+      else base = service.price_master || service.price_hygiene || 900;
+      if (isKitten && base) base = Math.round(base * 0.8);
+    } else {
+      base = service.price_master || service.price_min || 0;
+      if (service.price_max && service.price_max > base) {
+        minP = base;
+        maxP = service.price_max;
+      }
+    }
+
+    const addonsSum = addons.reduce((s, a) => s + Number(a.price_master || 0), 0);
+    const addonsDur = addons.reduce((s, a) => s + Number(a.duration_min || 0), 0);
+    const durBase =
+      mode === 'hygiene' || mode === 'comb'
+        ? Math.max(60, (service.duration_min || 120) - 30)
+        : mode === 'trimming'
+        ? (service.duration_min || 120) + 30
+        : service.duration_min || 120;
+    const durationMin = Math.min(240, durBase + addonsDur);
+    const totalPrice = (base || 0) + addonsSum;
+
+    let display;
+    if (minP && maxP) display = `${minP + addonsSum}–${maxP + addonsSum} грн`;
+    else if (service.is_from_price) display = `від ${totalPrice} грн`;
+    else display = `${totalPrice} грн`;
+
+    return { totalPrice, display, durationMin };
+  }
+
+  function getCurrentQuote() {
+    const svc = getSelectedService();
+    if (!svc) return { totalPrice: 0, display: 'Оберіть послугу', durationMin: 120 };
+    if (state.booking.groomerId && state.booking.groomerId !== 'any') {
+      const g = state.groomers.find((x) => x.id === state.booking.groomerId);
+      return calcQuoteForTier(svc, g?.tier || 'master');
+    }
+    const qM = calcQuoteForTier(svc, 'master');
+    const qT = calcQuoteForTier(svc, 'top');
+    if (qM.totalPrice !== qT.totalPrice && !qM.display.includes('–')) {
+      return {
+        totalPrice: qM.totalPrice,
+        display: `${qM.totalPrice}–${qT.totalPrice} грн`,
+        durationMin: qM.durationMin,
+      };
+    }
+    return qM;
+  }
+
+  // --- Initial Render ---
+  async function init() {
+    document.getElementById('header-brand').innerHTML = brandLogoHtml('Грумінг & Навчання · Дніпро');
+    document.getElementById('footer-brand').innerHTML = brandLogoHtml('Дві локації в центрі Дніпра 🇺🇦');
+
+    bindGlobalEvents();
+
+    try {
+      const data = await api('/api/bootstrap');
+      state.kyivNow = data.kyivNow;
+      state.salons = data.salons;
+      state.groomers = data.groomers;
+      state.services = data.services;
+      state.addons = data.addons;
+      state.booking.salonId = data.salons[0]?.id || 1;
+      state.booking.serviceId = data.services[0]?.id || null;
+
+      renderSalons();
+      renderPriceList();
+      renderTeamFilters();
+      renderTeam();
+      renderMaps();
+    } catch (err) {
+      toast(err.message || 'Не вдалося завантажити дані салонів', 'error');
+    }
+  }
+
+  function renderSalons() {
+    const grid = document.getElementById('salons-grid');
+    grid.innerHTML = state.salons
+      .map(
+        (s) => `
+      <article class="salon-card ${state.booking.salonId === s.id ? 'active' : ''}">
+        <div class="salon-card-top">
+          <span class="salon-badge">${escapeHtml(s.badge)}</span>
+          <span class="salon-rating"><span class="star-gold">★</span> ${Number(s.rating).toFixed(1)} (${s.reviews_count})</span>
+        </div>
+        <h3>${escapeHtml(s.short_name)}</h3>
+        <div class="salon-meta">
+          <div class="salon-meta-line">📍 ${escapeHtml(s.address)}</div>
+          <div class="salon-meta-line">🕒 ${escapeHtml(s.hours_text)}</div>
+          <div class="salon-meta-line">📞 <a href="tel:${escapeHtml(s.phone.replace(/[^\d+]/g, ''))}" style="font-weight:700;color:var(--ink-900);">${escapeHtml(s.phone)}</a></div>
+        </div>
+        <p style="margin:0; font-size:0.84rem; color: var(--ink-500);">${escapeHtml(s.description)}</p>
+        <div class="salon-card-actions">
+          <button type="button" class="btn btn-primary btn-sm" data-book-salon="${s.id}">
+            Записатись сюди
+          </button>
+          <a class="btn btn-secondary btn-sm" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(s.map_query)}" target="_blank" rel="noopener">
+            Маршрут
+          </a>
+        </div>
+      </article>`
+      )
+      .join('');
+
+    grid.querySelectorAll('[data-book-salon]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        openBooking({ salonId: Number(btn.dataset.bookSalon) });
+      });
+    });
+  }
+
+  function renderPriceList() {
+    const cat = state.activePriceCat;
+    const q = state.priceQuery.trim().toLowerCase();
+    document.getElementById('price-category-note').textContent = CAT_NOTES[cat] || '';
+
+    let items = q
+      ? state.services.filter(
+          (s) =>
+            s.breed_name.toLowerCase().includes(q) ||
+            s.weight_label.toLowerCase().includes(q) ||
+            s.subcategory.toLowerCase().includes(q)
+        )
+      : state.services.filter((s) => s.category === cat);
+
+    const rowsEl = document.getElementById('price-rows');
+    if (!items.length) {
+      rowsEl.innerHTML = `<div class="empty-state"><h4>Нічого не знайдено</h4><p>Спробуйте іншу назву породи або перемкніть вкладку прайсу.</p></div>`;
+      return;
+    }
+
+    rowsEl.innerHTML = items
+      .map((s) => {
+        const chips = [];
+        if (s.category === 'dog_complex') {
+          if (s.price_hygiene) {
+            chips.push(
+              `<button type="button" class="price-chip" data-pick-svc="${s.id}" data-mode="hygiene"><small>Гігієна</small><strong class="tabular">${s.price_hygiene}</strong></button>`
+            );
+          }
+          if (s.price_master && s.price_max && !s.price_senior) {
+            chips.push(
+              `<button type="button" class="price-chip" data-pick-svc="${s.id}" data-mode="complex"><small>Комплекс</small><strong class="tabular">${s.price_master}–${s.price_max}</strong></button>`
+            );
+          } else {
+            if (s.price_master) {
+              chips.push(
+                `<button type="button" class="price-chip" data-pick-svc="${s.id}" data-mode="complex" data-tier="master"><small>Майстер</small><strong class="tabular">${s.price_master}</strong></button>`
+              );
+            }
+            if (s.price_senior) {
+              chips.push(
+                `<button type="button" class="price-chip" data-pick-svc="${s.id}" data-mode="complex" data-tier="senior"><small>Старший</small><strong class="tabular">${s.price_senior}</strong></button>`
+              );
+            }
+            if (s.price_top) {
+              chips.push(
+                `<button type="button" class="price-chip" data-pick-svc="${s.id}" data-mode="complex" data-tier="top"><small>Топ</small><strong class="tabular">${s.price_top}${s.is_from_price ? '+' : ''}</strong></button>`
+              );
+            }
+          }
+        } else if (s.category === 'dog_wire') {
+          chips.push(
+            `<button type="button" class="price-chip" data-pick-svc="${s.id}" data-mode="complex"><small>Стрижка</small><strong class="tabular">${s.is_from_price ? 'від ' : ''}${s.price_master}</strong></button>`
+          );
+          if (s.price_trimming) {
+            chips.push(
+              `<button type="button" class="price-chip" data-pick-svc="${s.id}" data-mode="trimming"><small>Тримінг</small><strong class="tabular">${s.is_from_price ? 'від ' : ''}${s.price_trimming}</strong></button>`
+            );
+          }
+        } else if (s.category === 'cat') {
+          if (s.price_hygiene) {
+            chips.push(
+              `<button type="button" class="price-chip" data-pick-svc="${s.id}" data-mode="comb"><small>Вичес</small><strong class="tabular">${s.price_hygiene}</strong></button>`
+            );
+          }
+          if (s.price_master) {
+            chips.push(
+              `<button type="button" class="price-chip" data-pick-svc="${s.id}" data-mode="complex" data-tier="master"><small>Майстер</small><strong class="tabular">${s.price_master}</strong></button>`
+            );
+          }
+          if (s.price_top) {
+            chips.push(
+              `<button type="button" class="price-chip" data-pick-svc="${s.id}" data-mode="complex" data-tier="top"><small>Топ</small><strong class="tabular">${s.price_top}</strong></button>`
+            );
+          }
+        } else {
+          const label = s.price_max
+            ? `${s.price_master}–${s.price_max} грн`
+            : `${s.is_from_price ? 'від ' : ''}${s.price_master} грн`;
+          chips.push(
+            `<button type="button" class="price-chip" data-pick-svc="${s.id}" data-mode="complex"><small>${escapeHtml(s.subcategory || 'Комплекс')}</small><strong class="tabular">${label}</strong></button>`
+          );
+        }
+
+        return `
+        <div class="price-row">
+          <div class="price-row-main">
+            <span class="price-breed">${escapeHtml(s.breed_name)}</span>
+            ${s.weight_label ? `<span class="price-weight">${escapeHtml(s.weight_label)}</span>` : ''}
+          </div>
+          <div class="price-tiers-wrap">
+            ${chips.join('')}
+          </div>
+        </div>`;
+      })
+      .join('');
+
+    rowsEl.querySelectorAll('[data-pick-svc]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const svcId = Number(btn.dataset.pickSvc);
+        const mode = btn.dataset.mode || 'complex';
+        const svc = state.services.find((x) => x.id === svcId);
+        if (!svc) return;
+        if (svc.is_addon) {
+          openBooking({ addonIds: [svc.id] });
+        } else {
+          openBooking({
+            petType: svc.pet_type === 'cat' ? 'cat' : 'dog',
+            serviceId: svc.id,
+            serviceMode: mode,
+          });
+        }
+      });
+    });
+  }
+
+  function renderTeamFilters() {
+    const wrap = document.getElementById('team-salon-filter');
+    wrap.innerHTML =
+      `<button type="button" class="segment-btn ${state.teamSalonFilter === 'all' ? 'active' : ''}" data-salon="all">Усі майстри</button>` +
+      state.salons
+        .map(
+          (s) =>
+            `<button type="button" class="segment-btn ${Number(state.teamSalonFilter) === s.id ? 'active' : ''}" data-salon="${s.id}">${escapeHtml(s.short_name)}</button>`
+        )
+        .join('');
+
+    wrap.querySelectorAll('.segment-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.teamSalonFilter = btn.dataset.salon;
+        renderTeamFilters();
+        renderTeam();
+      });
+    });
+  }
+
+  function renderTeam() {
+    const grid = document.getElementById('groomers-grid');
+    const salonsMap = new Map(state.salons.map((s) => [s.id, s.short_name]));
+    const filtered =
+      state.teamSalonFilter === 'all'
+        ? state.groomers
+        : state.groomers.filter((g) => g.workingSalonIds.includes(Number(state.teamSalonFilter)));
+
+    grid.innerHTML = filtered
+      .map((g) => {
+        const locLabels = g.workingSalonIds.map((id) => salonsMap.get(id)).filter(Boolean);
+        return `
+        <article class="groomer-card">
+          <div class="groomer-head">
+            <div class="avatar-circle" style="background:${escapeHtml(g.avatar_color)}">${escapeHtml(initials(g.name))}</div>
+            <div>
+              <h3>${escapeHtml(g.name)}</h3>
+              <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                ${tierBadge(g.tier)}
+                ${g.handles_cats ? '<span class="tag-pill cat">Котомайстер</span>' : ''}
+              </div>
+            </div>
+          </div>
+          <p class="groomer-bio">${escapeHtml(g.bio)}</p>
+          <div class="groomer-tags">
+            ${locLabels.map((l) => `<span class="tag-pill">📍 ${escapeHtml(l)}</span>`).join('')}
+          </div>
+          <div style="margin-top:auto; padding-top:6px;">
+            <button type="button" class="btn btn-soft btn-sm btn-block" data-book-groomer="${g.id}" data-salon="${g.workingSalonIds[0] || g.primary_salon_id}">
+              Записатись до ${escapeHtml(g.name.split(' ')[0])}
+            </button>
+          </div>
+        </article>`;
+      })
+      .join('');
+
+    grid.querySelectorAll('[data-book-groomer]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        openBooking({
+          salonId: Number(btn.dataset.salon),
+          groomerId: Number(btn.dataset.bookGroomer),
+        });
+      });
+    });
+  }
+
+  function renderMaps() {
+    const grid = document.getElementById('maps-grid');
+    grid.innerHTML = state.salons
+      .map(
+        (s) => `
+      <div class="map-card">
+        <iframe
+          loading="lazy"
+          referrerpolicy="no-referrer-when-downgrade"
+          title="Карта ${escapeHtml(s.short_name)}"
+          src="https://maps.google.com/maps?q=${encodeURIComponent(s.map_query)}&t=&z=16&ie=UTF8&iwloc=&output=embed"
+        ></iframe>
+        <div class="map-card-body">
+          <strong style="font-size:1.05rem;">${escapeHtml(s.name)}</strong>
+          <span style="font-size:0.86rem; color:var(--ink-500);">📍 ${escapeHtml(s.address)}</span>
+          <span style="font-size:0.86rem; color:var(--ink-500);">🕒 ${escapeHtml(s.hours_text)}</span>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:6px;">
+            <a href="tel:${escapeHtml(s.phone.replace(/[^\d+]/g, ''))}" class="btn btn-secondary btn-sm">📞 ${escapeHtml(s.phone)}</a>
+            <button type="button" class="btn btn-primary btn-sm" data-map-book="${s.id}">Записатись</button>
+          </div>
+        </div>
+      </div>`
+      )
+      .join('');
+
+    grid.querySelectorAll('[data-map-book]').forEach((btn) => {
+      btn.addEventListener('click', () => openBooking({ salonId: Number(btn.dataset.mapBook) }));
+    });
+  }
+
+  // --- Booking Wizard ---
+  function openBooking(preset = {}) {
+    const b = state.booking;
+    b.step = 1;
+    b.createdBooking = null;
+    b.submitting = false;
+    b.startMin = null;
+    b.startTime = '';
+    b.date = '';
+    b.slots = [];
+    b.daysSummary = [];
+
+    if (preset.salonId) b.salonId = preset.salonId;
+    else if (!b.salonId && state.salons[0]) b.salonId = state.salons[0].id;
+
+    if (preset.petType) b.petType = preset.petType;
+    if (preset.serviceId) {
+      b.serviceId = preset.serviceId;
+      b.serviceMode = preset.serviceMode || 'complex';
+    } else {
+      const firstForPet = state.services.find(
+        (s) => !s.is_addon && (b.petType === 'cat' ? s.category === 'cat' : s.category === 'dog_complex')
+      );
+      if (firstForPet) {
+        b.serviceId = firstForPet.id;
+        b.serviceMode = 'complex';
+      }
+    }
+
+    b.addonIds = Array.isArray(preset.addonIds) ? [...preset.addonIds] : [];
+    b.groomerId = preset.groomerId || 'any';
+
+    document.getElementById('booking-sheet').classList.add('open');
+    document.body.style.overflow = 'hidden';
+    renderBookingStep();
+  }
+
+  function closeBooking() {
+    document.getElementById('booking-sheet').classList.remove('open');
+    document.body.style.overflow = '';
+  }
+
+  function updateBookingChrome() {
+    const b = state.booking;
+    const stepLabels = [
+      'Крок 1 з 4 · Салон та послуга',
+      'Крок 2 з 4 · Оберіть майстра',
+      'Крок 3 з 4 · Дата та вільний час',
+      'Крок 4 з 4 · Контакти та підтвердження',
+    ];
+    document.getElementById('booking-step-sub').textContent = b.createdBooking
+      ? 'Запис успішно оформлено!'
+      : stepLabels[b.step - 1] || '';
+
+    const bars = document.querySelectorAll('#booking-progress .sheet-progress-bar');
+    bars.forEach((el, idx) => {
+      el.classList.toggle('done', idx + 1 < b.step || Boolean(b.createdBooking));
+      el.classList.toggle('current', idx + 1 === b.step && !b.createdBooking);
+    });
+
+    const footer = document.getElementById('booking-footer');
+    if (b.createdBooking) {
+      footer.style.display = 'none';
+      return;
+    }
+    footer.style.display = 'flex';
+
+    const quote = getCurrentQuote();
+    document.getElementById('booking-price-label').textContent = quote.display;
+    document.getElementById('booking-dur-label').textContent = `Тривалість ~${quote.durationMin} хв`;
+
+    const backBtn = document.getElementById('btn-book-back');
+    const nextBtn = document.getElementById('btn-book-next');
+    backBtn.style.display = b.step > 1 ? 'inline-flex' : 'none';
+    nextBtn.disabled = b.submitting;
+    nextBtn.textContent =
+      b.step === 4 ? (b.submitting ? 'Записуємо...' : 'Підтвердити запис ✓') : 'Далі →';
+  }
+
+  function renderBookingStep() {
+    const b = state.booking;
+    const body = document.getElementById('booking-body');
+    updateBookingChrome();
+
+    if (b.createdBooking) {
+      renderBookingSuccess(body, b.createdBooking);
+      return;
+    }
+    if (b.step === 1) renderStep1(body);
+    else if (b.step === 2) renderStep2(body);
+    else if (b.step === 3) renderStep3(body);
+    else if (b.step === 4) renderStep4(body);
+  }
+
+  function renderStep1(body) {
+    const b = state.booking;
+    const svc = getSelectedService();
+    const q = b.breedSearch.trim().toLowerCase();
+
+    const availableServices = state.services.filter((s) => {
+      if (s.is_addon) return false;
+      const petMatch =
+        b.petType === 'cat'
+          ? s.category === 'cat' || (s.category === 'extra' && s.pet_type === 'any')
+          : s.category !== 'cat';
+      if (!petMatch) return false;
+      if (!q) return true;
+      return (
+        s.breed_name.toLowerCase().includes(q) ||
+        s.weight_label.toLowerCase().includes(q) ||
+        s.subcategory.toLowerCase().includes(q)
+      );
+    });
+
+    // Mode buttons depending on selected service category
+    let modeHtml = '';
+    if (svc?.category === 'dog_complex' && svc.price_hygiene) {
+      modeHtml = `
+        <div class="field">
+          <label>Формат комплексу</label>
+          <div class="choice-grid">
+            <button type="button" class="choice-card ${b.serviceMode === 'complex' ? 'selected' : ''}" data-set-mode="complex">
+              <strong>Повний комплекс</strong>
+              <span>Купання + модельна стрижка</span>
+            </button>
+            <button type="button" class="choice-card ${b.serviceMode === 'hygiene' ? 'selected' : ''}" data-set-mode="hygiene">
+              <strong>Гігієнічний комплекс</strong>
+              <span>${svc.price_hygiene} грн · без повної стрижки</span>
+            </button>
+          </div>
+        </div>`;
+    } else if (svc?.category === 'dog_wire') {
+      modeHtml = `
+        <div class="field">
+          <label>Тип процедури для жорсткошерстих</label>
+          <div class="choice-grid">
+            <button type="button" class="choice-card ${b.serviceMode === 'complex' ? 'selected' : ''}" data-set-mode="complex">
+              <strong>Стрижка</strong>
+              <span>${svc.is_from_price ? 'від ' : ''}${svc.price_master} грн</span>
+            </button>
+            <button type="button" class="choice-card ${b.serviceMode === 'trimming' ? 'selected' : ''}" data-set-mode="trimming">
+              <strong>Ручний тримінг</strong>
+              <span>${svc.is_from_price ? 'від ' : ''}${svc.price_trimming} грн</span>
+            </button>
+          </div>
+        </div>`;
+    } else if (svc?.category === 'cat') {
+      modeHtml = `
+        <div class="field">
+          <label>Процедура для котика</label>
+          <div class="choice-grid">
+            <button type="button" class="choice-card ${b.serviceMode === 'complex' ? 'selected' : ''}" data-set-mode="complex">
+              <strong>Повний комплекс</strong>
+              <span>Вичес + купання + сушка · від 2 год</span>
+            </button>
+            ${
+              svc.price_hygiene
+                ? `<button type="button" class="choice-card ${b.serviceMode === 'comb' ? 'selected' : ''}" data-set-mode="comb">
+                    <strong>Лише вичес</strong>
+                    <span>${svc.price_hygiene} грн</span>
+                  </button>`
+                : ''
+            }
+          </div>
+          <label class="addon-row ${b.isKitten ? 'checked' : ''}" style="margin-top:6px;">
+            <span class="addon-left">
+              <input type="checkbox" id="chk-kitten" ${b.isKitten ? 'checked' : ''} />
+              <span><strong>Кошеня</strong> · знижка -20%</span>
+            </span>
+            <strong style="color:var(--mint-600);">-20%</strong>
+          </label>
+        </div>`;
+    }
+
+    const relevantAddons = state.addons.filter((a) => b.petType === 'dog' || a.pet_type === 'any');
+
+    body.innerHTML = `
+      <div class="field">
+        <label>1. Оберіть салон BIMCHIK</label>
+        <div class="choice-grid">
+          ${state.salons
+            .map(
+              (s) => `
+            <button type="button" class="choice-card ${b.salonId === s.id ? 'selected' : ''}" data-pick-salon="${s.id}">
+              <strong>${escapeHtml(s.short_name)}</strong>
+              <span>${escapeHtml(s.district)}</span>
+            </button>`
+            )
+            .join('')}
+        </div>
+      </div>
+
+      <div class="field">
+        <label>2. Хто прийде на грумінг?</label>
+        <div class="choice-grid">
+          <button type="button" class="choice-card ${b.petType === 'dog' ? 'selected' : ''}" data-pick-pet="dog">
+            <strong>🐶 Песик</strong>
+            <span>Стрижка, вичісування, тримінг</span>
+          </button>
+          <button type="button" class="choice-card ${b.petType === 'cat' ? 'selected' : ''}" data-pick-pet="cat">
+            <strong>🐱 Котик</strong>
+            <span>Делікатний вичес та комплекс</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>3. Порода / послуга з прайсу</label>
+        <input type="search" id="bk-breed-search" class="input" placeholder="Швидкий пошук (наприклад: йорк, мальтіпу, шпіц, коргі)..." value="${escapeHtml(b.breedSearch)}" />
+        <div class="breed-list-scroll" id="bk-breed-list">
+          ${availableServices
+            .map((s) => {
+              const priceHint = s.price_max
+                ? `${s.price_master}–${s.price_max} грн`
+                : `${s.is_from_price ? 'від ' : ''}${s.price_master || s.price_hygiene} грн`;
+              return `
+              <button type="button" class="breed-option ${b.serviceId === s.id ? 'selected' : ''}" data-pick-service="${s.id}">
+                <span>${escapeHtml(s.breed_name)} ${s.weight_label ? `<small>· ${escapeHtml(s.weight_label)}</small>` : ''}</span>
+                <small class="tabular">${priceHint}</small>
+              </button>`;
+            })
+            .join('')}
+        </div>
+      </div>
+
+      ${modeHtml}
+
+      <div class="field">
+        <label>4. Додаткові опції (за бажанням)</label>
+        <div class="addons-list">
+          ${relevantAddons
+            .map((a) => {
+              const checked = b.addonIds.includes(a.id);
+              return `
+              <label class="addon-row ${checked ? 'checked' : ''}">
+                <span class="addon-left">
+                  <input type="checkbox" data-addon-id="${a.id}" ${checked ? 'checked' : ''} />
+                  <span><strong>${escapeHtml(a.breed_name)}</strong></span>
+                </span>
+                <strong class="tabular">+${a.price_master} грн</strong>
+              </label>`;
+            })
+            .join('')}
+          <label class="addon-row ${b.hasMats ? 'checked' : ''}">
+            <span class="addon-left">
+              <input type="checkbox" id="chk-mats" ${b.hasMats ? 'checked' : ''} />
+              <span><strong>Є ковтуни</strong> (майстер розбере обережно, 500 грн/год)</span>
+            </span>
+          </label>
+        </div>
+      </div>
+    `;
+
+    body.querySelectorAll('[data-pick-salon]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        b.salonId = Number(btn.dataset.pickSalon);
+        b.groomerId = 'any';
+        renderBookingStep();
+      });
+    });
+
+    body.querySelectorAll('[data-pick-pet]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        b.petType = btn.dataset.pickPet;
+        b.breedSearch = '';
+        b.isKitten = false;
+        b.addonIds = [];
+        b.groomerId = 'any';
+        const first = state.services.find(
+          (s) => !s.is_addon && (b.petType === 'cat' ? s.category === 'cat' : s.category === 'dog_complex')
+        );
+        b.serviceId = first ? first.id : null;
+        b.serviceMode = 'complex';
+        renderBookingStep();
+      });
+    });
+
+    const searchInput = document.getElementById('bk-breed-search');
+    searchInput.addEventListener('input', (e) => {
+      b.breedSearch = e.target.value;
+      const caret = e.target.selectionStart;
+      renderBookingStep();
+      const el = document.getElementById('bk-breed-search');
+      if (el) {
+        el.focus();
+        el.setSelectionRange(caret, caret);
+      }
+    });
+
+    body.querySelectorAll('[data-pick-service]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        b.serviceId = Number(btn.dataset.pickService);
+        b.serviceMode = 'complex';
+        renderBookingStep();
+      });
+    });
+
+    body.querySelectorAll('[data-set-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        b.serviceMode = btn.dataset.setMode;
+        renderBookingStep();
+      });
+    });
+
+    const chkKitten = document.getElementById('chk-kitten');
+    if (chkKitten) {
+      chkKitten.addEventListener('change', (e) => {
+        b.isKitten = e.target.checked;
+        renderBookingStep();
+      });
+    }
+
+    body.querySelectorAll('[data-addon-id]').forEach((chk) => {
+      chk.addEventListener('change', () => {
+        const id = Number(chk.dataset.addonId);
+        if (chk.checked) {
+          if (!b.addonIds.includes(id)) b.addonIds.push(id);
+        } else {
+          b.addonIds = b.addonIds.filter((x) => x !== id);
+        }
+        renderBookingStep();
+      });
+    });
+
+    document.getElementById('chk-mats').addEventListener('change', (e) => {
+      b.hasMats = e.target.checked;
+      renderBookingStep();
+    });
+  }
+
+  function renderStep2(body) {
+    const b = state.booking;
+    const svc = getSelectedService();
+    const salon = state.salons.find((s) => s.id === b.salonId);
+
+    const eligibleGroomers = state.groomers.filter((g) => {
+      if (!g.workingSalonIds.includes(b.salonId)) return false;
+      if (b.petType === 'cat' && !g.handles_cats) return false;
+      if (svc?.category === 'dog_complex' && svc.price_top === 0 && g.tier === 'top') return false;
+      return true;
+    });
+
+    if (b.groomerId !== 'any' && !eligibleGroomers.some((g) => g.id === b.groomerId)) {
+      b.groomerId = 'any';
+    }
+
+    const anyQuote = getCurrentQuote();
+
+    body.innerHTML = `
+      <div style="font-size:0.86rem; color: var(--ink-500);">
+        Салон: <strong style="color:var(--ink-900);">${escapeHtml(salon?.short_name || '')}</strong> ·
+        Послуга: <strong style="color:var(--ink-900);">${escapeHtml(svc?.breed_name || '')}</strong>
+      </div>
+
+      <div class="groomer-pick-list">
+        <button type="button" class="groomer-pick-card ${b.groomerId === 'any' ? 'selected' : ''}" data-choose-groomer="any">
+          <div class="groomer-pick-left">
+            <div class="avatar-circle" style="background: linear-gradient(135deg, #1fa2df, #0f85be);">★</div>
+            <div>
+              <strong>Будь-який вільний майстер</strong>
+              <div style="font-size:0.78rem; color:var(--ink-500);">Максимум вільних віконець у графіку</div>
+            </div>
+          </div>
+          <div class="groomer-pick-price">
+            <strong class="tabular">${escapeHtml(anyQuote.display)}</strong>
+            <small>~${anyQuote.durationMin} хв</small>
+          </div>
+        </button>
+
+        ${eligibleGroomers
+          .map((g) => {
+            const q = calcQuoteForTier(svc, g.tier);
+            return `
+            <button type="button" class="groomer-pick-card ${b.groomerId === g.id ? 'selected' : ''}" data-choose-groomer="${g.id}">
+              <div class="groomer-pick-left">
+                <div class="avatar-circle" style="background:${escapeHtml(g.avatar_color)}; width:44px; height:44px; font-size:0.9rem;">${escapeHtml(initials(g.name))}</div>
+                <div>
+                  <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                    <strong>${escapeHtml(g.name)}</strong>
+                    ${tierBadge(g.tier)}
+                  </div>
+                  <div style="font-size:0.76rem; color:var(--ink-500); margin-top:2px;">${escapeHtml(g.specialties)}</div>
+                </div>
+              </div>
+              <div class="groomer-pick-price">
+                <strong class="tabular">${escapeHtml(q.display)}</strong>
+                <small>~${q.durationMin} хв</small>
+              </div>
+            </button>`;
+          })
+          .join('')}
+      </div>
+    `;
+
+    body.querySelectorAll('[data-choose-groomer]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        b.groomerId = btn.dataset.chooseGroomer === 'any' ? 'any' : Number(btn.dataset.chooseGroomer);
+        b.date = '';
+        b.startMin = null;
+        b.startTime = '';
+        renderBookingStep();
+      });
+    });
+  }
+
+  async function loadAvailabilityAndSlots() {
+    const b = state.booking;
+    const quote = getCurrentQuote();
+    b.slotsLoading = true;
+    renderBookingStep();
+
+    try {
+      const daysParams = new URLSearchParams({
+        salonId: String(b.salonId),
+        durationMin: String(quote.durationMin),
+        petType: b.petType,
+        groomerId: String(b.groomerId),
+        days: '21',
+      });
+      const daysRes = await api(`/api/availability/days?${daysParams}`);
+      b.daysSummary = daysRes.days || [];
+
+      if (!b.date || !b.daysSummary.some((d) => d.date === b.date)) {
+        const firstFree = b.daysSummary.find((d) => d.freeSlots > 0) || b.daysSummary[0];
+        b.date = firstFree ? firstFree.date : state.kyivNow?.date || '';
+      }
+
+      await fetchSlotsForDate(b.date);
+    } catch (err) {
+      b.slotsLoading = false;
+      toast(err.message || 'Не вдалося завантажити слоти', 'error');
+      renderBookingStep();
+    }
+  }
+
+  async function fetchSlotsForDate(dateStr) {
+    const b = state.booking;
+    const quote = getCurrentQuote();
+    b.date = dateStr;
+    b.startMin = null;
+    b.startTime = '';
+    b.slotsLoading = true;
+    renderBookingStep();
+
+    try {
+      const params = new URLSearchParams({
+        salonId: String(b.salonId),
+        date: dateStr,
+        durationMin: String(quote.durationMin),
+        petType: b.petType,
+        groomerId: String(b.groomerId),
+      });
+      const res = await api(`/api/availability/slots?${params}`);
+      b.slots = res.slots || [];
+    } catch (err) {
+      toast(err.message || 'Помилка завантаження часу', 'error');
+      b.slots = [];
+    } finally {
+      b.slotsLoading = false;
+      renderBookingStep();
+    }
+  }
+
+  function renderStep3(body) {
+    const b = state.booking;
+    const todayStr = state.kyivNow?.date;
+
+    const dateStripHtml = b.daysSummary
+      .map((d) => {
+        const sd = formatShortDate(d.date);
+        const cls = [
+          'date-chip',
+          b.date === d.date ? 'selected' : '',
+          d.isClosed ? 'closed' : d.freeSlots === 0 ? 'full' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        return `
+        <button type="button" class="${cls}" data-pick-date="${d.date}">
+          <span class="dow">${d.date === todayStr ? 'Сьог.' : sd.dow}</span>
+          <span class="daynum tabular">${sd.day}.${sd.month}</span>
+          ${d.freeSlots > 0 ? '<span class="dot-free" title="Є вільні слоти"></span>' : '<span style="font-size:0.62rem;">—</span>'}
+        </button>`;
+      })
+      .join('');
+
+    let slotsHtml = '';
+    if (b.slotsLoading) {
+      slotsHtml = `<div class="empty-state"><p>Перевіряємо вільні слоти у графіку майстрів...</p></div>`;
+    } else if (!b.slots.length) {
+      slotsHtml = `<div class="empty-state"><h4>Немає робочих змін на цей день</h4><p>Неділя — вихідний, або обраний майстер відпочиває. Оберіть іншу дату вище.</p></div>`;
+    } else {
+      const anyFree = b.slots.some((s) => s.available);
+      slotsHtml = `
+        <div class="slots-grid">
+          ${b.slots
+            .map(
+              (s) => `
+            <button type="button" class="slot-btn ${b.startMin === s.startMin ? 'selected' : ''}" data-pick-slot="${s.startMin}" data-slot-time="${s.time}" ${s.available ? '' : 'disabled'}>
+              <span class="tabular">${s.time}</span>
+              ${s.available && b.groomerId === 'any' ? `<small>${s.groomerCount} майстр.</small>` : ''}
+            </button>`
+            )
+            .join('')}
+        </div>
+        ${!anyFree ? `<p style="font-size:0.82rem; color:var(--ink-500); margin:8px 0 0;">Усі слоти на цей день зайняті або час вже минув — оберіть іншу дату.</p>` : ''}
+      `;
+    }
+
+    body.innerHTML = `
+      <div class="field">
+        <label>Оберіть дату візиту</label>
+        <div class="date-strip no-scrollbar">${dateStripHtml}</div>
+      </div>
+
+      <div class="field">
+        <label>Вільний час · ${escapeHtml(formatDateHuman(b.date, todayStr))}</label>
+        ${slotsHtml}
+      </div>
+    `;
+
+    body.querySelectorAll('[data-pick-date]').forEach((btn) => {
+      btn.addEventListener('click', () => fetchSlotsForDate(btn.dataset.pickDate));
+    });
+
+    body.querySelectorAll('[data-pick-slot]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        b.startMin = Number(btn.dataset.pickSlot);
+        b.startTime = btn.dataset.slotTime;
+        renderBookingStep();
+      });
+    });
+  }
+
+  function renderStep4(body) {
+    const b = state.booking;
+    const salon = state.salons.find((s) => s.id === b.salonId);
+    const svc = getSelectedService();
+    const groomer = b.groomerId === 'any' ? null : state.groomers.find((g) => g.id === b.groomerId);
+    const quote = getCurrentQuote();
+    const addons = getSelectedAddons();
+
+    body.innerHTML = `
+      <div class="summary-box">
+        <div class="summary-row"><span>Салон</span><strong>${escapeHtml(salon?.short_name || '')}</strong></div>
+        <div class="summary-row"><span>Дата і час</span><strong class="tabular">${escapeHtml(formatDateHuman(b.date, state.kyivNow?.date))} · ${escapeHtml(b.startTime)}</strong></div>
+        <div class="summary-row"><span>Майстер</span><strong>${escapeHtml(groomer ? groomer.name : 'Будь-який вільний майстер')}</strong></div>
+        <div class="summary-row"><span>Послуга</span><strong>${escapeHtml(svc?.breed_name || '')}${svc?.weight_label ? ` (${escapeHtml(svc.weight_label)})` : ''}</strong></div>
+        ${addons.length ? `<div class="summary-row"><span>Додатково</span><strong>${escapeHtml(addons.map((a) => a.breed_name).join(', '))}</strong></div>` : ''}
+        <div class="summary-row"><span>Орієнтовно</span><strong class="tabular" style="color:var(--sky-700);">${escapeHtml(quote.display)} (~${quote.durationMin} хв)</strong></div>
+      </div>
+
+      <div class="field">
+        <label for="bk-client-name">Ваше ім'я *</label>
+        <input type="text" id="bk-client-name" class="input" placeholder="Наприклад, Олена" value="${escapeHtml(b.clientName)}" required />
+      </div>
+
+      <div class="field">
+        <label for="bk-client-phone">Телефон (Viber / Telegram) *</label>
+        <input type="tel" id="bk-client-phone" class="input" placeholder="+380 97 000 00 00" value="${escapeHtml(b.clientPhone)}" required />
+      </div>
+
+      <div class="field">
+        <label for="bk-pet-name">Кличка улюбленця</label>
+        <input type="text" id="bk-pet-name" class="input" placeholder="Наприклад, Барні або Луна" value="${escapeHtml(b.petName)}" />
+      </div>
+
+      <div class="field">
+        <label for="bk-notes">Коментар для грумера</label>
+        <textarea id="bk-notes" class="textarea" placeholder="Побажання до стрижки, особливості характеру, алергії...">${escapeHtml(b.clientNotes)}</textarea>
+      </div>
+    `;
+
+    document.getElementById('bk-client-name').addEventListener('input', (e) => (b.clientName = e.target.value));
+    document.getElementById('bk-client-phone').addEventListener('input', (e) => (b.clientPhone = e.target.value));
+    document.getElementById('bk-pet-name').addEventListener('input', (e) => (b.petName = e.target.value));
+    document.getElementById('bk-notes').addEventListener('input', (e) => (b.clientNotes = e.target.value));
+  }
+
+  function renderBookingSuccess(body, bk) {
+    body.innerHTML = `
+      <div class="success-card">
+        <div class="success-icon">✓</div>
+        <h3 style="margin:0; font-size:1.28rem;">Запис створено!</h3>
+        <div class="booking-code-pill">${escapeHtml(bk.booking_code)}</div>
+        <p style="margin:0; font-size:0.87rem; color:var(--ink-500); max-width:38ch;">
+          Ми зарезервували слот у графіку майстра. Збережіть код запису — за ним можна перевірити статус або перенести візит.
+        </p>
+
+        <div class="summary-box" style="width:100%; text-align:left; margin-top:4px;">
+          <div class="summary-row"><span>Локація</span><strong>${escapeHtml(bk.salon_address)}</strong></div>
+          <div class="summary-row"><span>Коли</span><strong class="tabular">${escapeHtml(formatDateHuman(bk.date, state.kyivNow?.date))} · ${bk.start_time}–${bk.end_time}</strong></div>
+          <div class="summary-row"><span>Майстер</span><strong>${escapeHtml(bk.groomer_name)}</strong></div>
+          <div class="summary-row"><span>Послуга</span><strong>${escapeHtml(bk.service_title)}</strong></div>
+          <div class="summary-row"><span>Вартість</span><strong class="tabular">${escapeHtml(bk.price_display)}</strong></div>
+        </div>
+
+        <div style="display:flex; flex-wrap:wrap; gap:8px; justify-content:center; width:100%; margin-top:6px;">
+          <a href="/api/bookings/${encodeURIComponent(bk.booking_code)}/calendar.ics" class="btn btn-soft btn-sm">
+            📅 Додати в календар
+          </a>
+          <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(bk.salon_address)}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">
+            📍 Маршрут
+          </a>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-success-done">
+            Готово
+          </button>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('btn-success-done').addEventListener('click', closeBooking);
+  }
+
+  async function handleNextStep() {
+    const b = state.booking;
+    if (b.step === 1) {
+      if (!b.serviceId) {
+        toast('Оберіть породу або послугу', 'error');
+        return;
+      }
+      b.step = 2;
+      renderBookingStep();
+    } else if (b.step === 2) {
+      b.step = 3;
+      await loadAvailabilityAndSlots();
+    } else if (b.step === 3) {
+      if (b.startMin === null) {
+        toast('Оберіть вільний час візиту', 'error');
+        return;
+      }
+      b.step = 4;
+      renderBookingStep();
+    } else if (b.step === 4) {
+      await submitBooking();
+    }
+  }
+
+  async function submitBooking() {
+    const b = state.booking;
+    if (!b.clientName.trim() || b.clientName.trim().length < 2) {
+      toast("Введіть ваше ім'я", 'error');
+      return;
+    }
+    if (b.clientPhone.replace(/\D/g, '').length < 10) {
+      toast('Введіть коректний номер телефону', 'error');
+      return;
+    }
+
+    b.submitting = true;
+    updateBookingChrome();
+
+    try {
+      const svc = getSelectedService();
+      const res = await api('/api/bookings', {
+        method: 'POST',
+        body: {
+          salonId: b.salonId,
+          groomerId: b.groomerId,
+          date: b.date,
+          startMin: b.startMin,
+          petType: b.petType,
+          petName: b.petName,
+          breedName: svc?.breed_name || '',
+          petWeight: svc?.weight_label || '',
+          serviceId: b.serviceId,
+          serviceMode: b.serviceMode,
+          addonIds: b.addonIds,
+          isKitten: b.isKitten,
+          hasMats: b.hasMats,
+          clientName: b.clientName,
+          clientPhone: b.clientPhone,
+          clientNotes: b.clientNotes,
+        },
+      });
+      b.createdBooking = res.booking;
+      try {
+        localStorage.setItem('bimchik_last_phone', b.clientPhone);
+      } catch {}
+      toast('Запис успішно створено!', 'success');
+      renderBookingStep();
+    } catch (err) {
+      toast(err.message || 'Не вдалося завершити запис', 'error');
+      if (err.status === 409) {
+        b.step = 3;
+        await fetchSlotsForDate(b.date);
+      }
+    } finally {
+      b.submitting = false;
+      updateBookingChrome();
+    }
+  }
+
+  // --- My Bookings Lookup ---
+  function openLookup() {
+    document.getElementById('lookup-sheet').classList.add('open');
+    document.body.style.overflow = 'hidden';
+    const inp = document.getElementById('lookup-input');
+    try {
+      const saved = localStorage.getItem('bimchik_last_phone');
+      if (saved && !inp.value) inp.value = saved;
+    } catch {}
+  }
+
+  function closeLookup() {
+    document.getElementById('lookup-sheet').classList.remove('open');
+    document.body.style.overflow = '';
+  }
+
+  async function runLookup(query) {
+    const box = document.getElementById('lookup-results');
+    box.innerHTML = '<p style="font-size:0.86rem;color:var(--ink-500);">Шукаємо записи...</p>';
+    try {
+      const res = await api(`/api/bookings/lookup?q=${encodeURIComponent(query)}`);
+      if (!res.bookings.length) {
+        box.innerHTML = '<div class="empty-state"><h4>Записів не знайдено</h4><p>Перевірте номер телефону або код бронювання.</p></div>';
+        return;
+      }
+      box.innerHTML = res.bookings
+        .map(
+          (bk) => `
+        <div class="summary-box" style="background: var(--surface);">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <strong class="tabular">${escapeHtml(bk.booking_code)} · ${escapeHtml(formatDateHuman(bk.date, state.kyivNow?.date))} о ${bk.start_time}</strong>
+            ${statusBadge(bk.status)}
+          </div>
+          <div style="font-size:0.85rem; color:var(--ink-700);">${escapeHtml(bk.service_title)}</div>
+          <div style="font-size:0.8rem; color:var(--ink-500);">📍 ${escapeHtml(bk.salon_short_name)} · Майстер: ${escapeHtml(bk.groomer_name)} · ${escapeHtml(bk.price_display)}</div>
+          <div style="display:flex; gap:8px; margin-top:4px; flex-wrap:wrap;">
+            <a href="/api/bookings/${encodeURIComponent(bk.booking_code)}/calendar.ics" class="btn btn-soft btn-xs">📅 У календар</a>
+            ${
+              ['pending', 'confirmed'].includes(bk.status)
+                ? `<button type="button" class="btn btn-danger btn-xs" data-cancel-code="${escapeHtml(bk.booking_code)}">Скасувати запис</button>`
+                : ''
+            }
+          </div>
+        </div>`
+        )
+        .join('');
+
+      box.querySelectorAll('[data-cancel-code]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const code = btn.dataset.cancelCode;
+          if (!confirm(`Скасувати запис ${code}?`)) return;
+          try {
+            await api(`/api/bookings/${encodeURIComponent(code)}/cancel`, { method: 'POST' });
+            toast('Запис скасовано', 'success');
+            runLookup(query);
+          } catch (err) {
+            toast(err.message, 'error');
+          }
+        });
+      });
+    } catch (err) {
+      box.innerHTML = `<p style="color:var(--rose-600);font-size:0.86rem;">${escapeHtml(err.message)}</p>`;
+    }
+  }
+
+  function bindGlobalEvents() {
+    document.getElementById('btn-header-book').addEventListener('click', () => openBooking());
+    document.getElementById('btn-hero-book').addEventListener('click', () => openBooking());
+    document.getElementById('btn-hero-quick-slot').addEventListener('click', () => openBooking());
+    document.getElementById('btn-tabbar-book').addEventListener('click', () => openBooking());
+    document.getElementById('btn-book-ozone').addEventListener('click', () => {
+      const ozone = state.addons.find((a) => a.breed_name.toLowerCase().includes('озонова'));
+      openBooking({ addonIds: ozone ? [ozone.id] : [] });
+    });
+
+    document.getElementById('btn-close-booking').addEventListener('click', closeBooking);
+    document.getElementById('booking-sheet').addEventListener('click', (e) => {
+      if (e.target.id === 'booking-sheet') closeBooking();
+    });
+    document.getElementById('btn-book-back').addEventListener('click', () => {
+      if (state.booking.step > 1) {
+        state.booking.step -= 1;
+        renderBookingStep();
+      }
+    });
+    document.getElementById('btn-book-next').addEventListener('click', handleNextStep);
+
+    // Price list tabs & search
+    document.querySelectorAll('#price-tabs .price-tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('#price-tabs .price-tab').forEach((t) => t.classList.remove('active'));
+        tab.classList.add('active');
+        state.activePriceCat = tab.dataset.cat;
+        state.priceQuery = '';
+        document.getElementById('price-search').value = '';
+        renderPriceList();
+      });
+    });
+
+    document.getElementById('price-search').addEventListener('input', (e) => {
+      state.priceQuery = e.target.value;
+      renderPriceList();
+    });
+
+    // Lookup modal
+    document.getElementById('btn-open-my-bookings').addEventListener('click', openLookup);
+    document.getElementById('btn-tabbar-my').addEventListener('click', openLookup);
+    document.getElementById('btn-close-lookup').addEventListener('click', closeLookup);
+    document.getElementById('lookup-sheet').addEventListener('click', (e) => {
+      if (e.target.id === 'lookup-sheet') closeLookup();
+    });
+    document.getElementById('lookup-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const q = document.getElementById('lookup-input').value.trim();
+      if (q) runLookup(q);
+    });
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+})();

@@ -1,0 +1,17 @@
+{
+  "name": "bimchik",
+  "version": "1.0.0",
+  "description": "BIMCHIK | Грумінг & Навчання | Дніпро — онлайн-запис, адмін-панель та кабінет грумерів",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "dependencies": {
+    "cookie-parser": "^1.4.7",
+    "express": "^5.1.0"
+  }
+}

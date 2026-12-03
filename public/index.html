@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>BIMCHIK — Турботливий грумінг у центрі Дніпра | Онлайн-запис</title>
+  <meta name="description" content="BIMCHIK | Грумінг & Навчання у Дніпрі. Дві локації в центрі: вул. Володимира Вернадського, 10 та вул. Воскресенська, 46. Онлайн-запис до майстрів для песиків та котиків." />
+  <meta name="theme-color" content="#e7f6ff" />
+  <link rel="stylesheet" href="/css/tokens.css?v=2" />
+  <link rel="stylesheet" href="/css/client.css?v=3" />
+</head>
+<body class="client-page" id="top">
+  <!-- Sticky Header -->
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#top" id="header-brand" aria-label="BIMCHIK на головну"></a>
+
+      <nav class="desktop-nav" aria-label="Навігація">
+        <a href="#salons">Локації</a>
+        <a href="#price">Прайс</a>
+        <a href="#team">Майстри</a>
+        <a href="#spa">Озонотерапія</a>
+        <a href="#contacts">Контакти</a>
+      </nav>
+
+      <div class="header-actions">
+        <button type="button" class="staff-link-chip desktop-only-chip" id="btn-open-my-bookings" title="Перевірити свої записи">
+          Мої записи
+        </button>
+        <a href="/groomer" class="staff-link-chip" title="Кабінет грумера">Грумер</a>
+        <a href="/admin" class="staff-link-chip" title="Адмін-панель">Адмін</a>
+        <button type="button" class="btn btn-primary btn-sm desktop-cta" id="btn-header-book">
+          Записатись онлайн
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="hero-eyebrow">
+            <span>Дві локації в центрі Дніпра</span>
+            <span>·</span>
+            <span>@bimchik.ua</span>
+          </div>
+          <h1 class="hero-title">Турботливий грумінг для песиків та котиків</h1>
+          <p class="hero-lead">
+            Акуратні модельні стрижки, делікатний грумінг котів без стресу, озонотерапія та затишна зоокрамничка. Оберіть зручний салон, майстра та вільний час онлайн за хвилину.
+          </p>
+
+          <div class="hero-cta-row">
+            <button type="button" class="btn btn-primary" id="btn-hero-book">
+              Записатись онлайн
+            </button>
+            <a href="#price" class="btn btn-secondary">
+              Переглянути прайс
+            </a>
+          </div>
+
+          <div class="hero-trust-strip">
+            <span class="hero-trust-item">
+              <span class="star-gold">★</span> 4.8 · Вернадського, 10 (46 відгуків)
+            </span>
+            <span class="hero-trust-item">
+              <span class="star-gold">★</span> 5.0 · Воскресенська, 46
+            </span>
+          </div>
+        </div>
+
+        <div class="hero-visual">
+          <div class="hero-photo-frame">
+            <img src="/images/hero-maltipoo.jpg" alt="Доглянутий мальтіпу у блакитній бандані в салоні BIMCHIK" />
+            <div class="hero-floating-card">
+              <div>
+                <strong>Живий календар слотів</strong>
+                <span>Вернадського, 10 та Воскресенська, 46</span>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-hero-quick-slot">
+                Обрати час
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2 Salons -->
+    <section class="section" id="salons">
+      <div class="container">
+        <div class="section-head section-head-row">
+          <div>
+            <span class="section-kicker">Дві філії у Дніпрі</span>
+            <h2 class="section-title">Оберіть зручну локацію</h2>
+          </div>
+          <p class="section-sub">Обидва салони знаходяться в центрі міста — зручно залишити хвостик і випити кави поруч.</p>
+        </div>
+
+        <div class="salons-grid" id="salons-grid"></div>
+      </div>
+    </section>
+
+    <!-- Signature Sky-Blue PRICE LIST -->
+    <section class="section" id="price">
+      <div class="container">
+        <div class="price-shell">
+          <div class="price-header-editorial">
+            <div class="eyebrow">PRICE LIST</div>
+            <p>Актуальний прайс BIMCHIK. Натисніть на породу або послугу, щоб одразу побачити вільні слоти та записатись онлайн.</p>
+          </div>
+
+          <div class="price-controls">
+            <div class="price-tabs no-scrollbar" id="price-tabs" role="tablist">
+              <button type="button" class="price-tab active" data-cat="dog_complex">Повний комплекс</button>
+              <button type="button" class="price-tab" data-cat="dog_deshed">Вичісування</button>
+              <button type="button" class="price-tab" data-cat="dog_wire">Жорсткошерсті</button>
+              <button type="button" class="price-tab" data-cat="cat">Грумінг котів</button>
+              <button type="button" class="price-tab" data-cat="extra">Додатково · SPA · Озон</button>
+            </div>
+
+            <div class="price-search-wrap">
+              <svg class="price-search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <circle cx="11" cy="11" r="7" />
+                <path d="M20 20l-3.5-3.5" stroke-linecap="round" />
+              </svg>
+              <input type="search" id="price-search" class="input" placeholder="Пошук породи або послуги (наприклад: йорк, шпіц, мальтіпу, мейнкун, озон)..." />
+            </div>
+          </div>
+
+          <div class="price-list-panel">
+            <div class="price-category-note" id="price-category-note"></div>
+            <div class="price-rows" id="price-rows"></div>
+          </div>
+
+          <div class="price-rules">
+            <ul>
+              <li><strong>Ковтуни</strong> оплачуються окремо — <strong>500 грн / година</strong>.</li>
+              <li><strong>Для кошенят</strong> діє знижка <strong>від -20%</strong> (узгоджується з котомайстром).</li>
+              <li>Ціна може варіюватися залежно від розміру, поведінки та стану шерсті тварини.</li>
+              <li>Майстер може відмовитися від процедури у разі агресії тварини, підозрілої поведінки або відсутності документів про щеплення за запитом.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Team / Groomers -->
+    <section class="section" id="team">
+      <div class="container">
+        <div class="section-head section-head-row">
+          <div>
+            <span class="section-kicker">Наша команда</span>
+            <h2 class="section-title">Майстри BIMCHIK</h2>
+          </div>
+          <div class="segment-group" id="team-salon-filter">
+            <button type="button" class="segment-btn active" data-salon="all">Усі майстри</button>
+          </div>
+        </div>
+
+        <div class="groomers-grid" id="groomers-grid"></div>
+      </div>
+    </section>
+
+    <!-- Ozone SPA, School & Charity -->
+    <section class="section" id="spa">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-kicker">Турбота & Розвиток</span>
+          <h2 class="section-title">Озонотерапія та Школа грумінгу</h2>
+        </div>
+
+        <div class="feature-cards">
+          <article class="feature-card">
+            <div class="feature-card-media">
+              <img src="/images/ozone-spa.jpg" alt="Бішон Фрізе в озоновій SPA-ванні в салоні BIMCHIK" loading="lazy" />
+            </div>
+            <div class="feature-card-body">
+              <span class="salon-badge" style="width: fit-content;">Озонотерапія · +350 грн</span>
+              <h3>Озонова ванна та лікування алопеції</h3>
+              <p>
+                Ваш хвостик потребує озонотерапії, якщо у нього ламка і суха шерсть, лущиться шкіра, лупа, випадіння шерсті на фоні алергії, алопеція або ослаблений імунітет.
+              </p>
+              <p>
+                <strong>Комплекс для лікування або профілактики алопеції у шпіца — 1350 грн.</strong>
+              </p>
+              <div style="margin-top: auto; padding-top: 6px;">
+                <button type="button" class="btn btn-soft btn-sm" id="btn-book-ozone">
+                  Записатись на озонотерапію
+                </button>
+              </div>
+            </div>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-card-media">
+              <img src="/images/salon-interior.jpg" alt="Світлий сучасний інтер'єр грумінг-салону та школи BIMCHIK" loading="lazy" />
+            </div>
+            <div class="feature-card-body">
+              <span class="salon-badge" style="width: fit-content;">Навчання · @semenovaa.m</span>
+              <h3>Школа грумінгу «БІМЧИК»</h3>
+              <p>
+                Авторський базовий курс від засновниці мережі Марини Семенової: практика на живих моделях, робота з популярними породами, анатомія стрижки, доглядова косметика та безстресовий підхід.
+              </p>
+              <p>
+                А у філії на <strong>Вернадського, 10</strong> працює наша <strong>зоокрамничка</strong> з перевіреними смаколиками та професійним домашнім доглядом.
+              </p>
+              <div style="margin-top: auto; padding-top: 6px; display: flex; gap: 8px; flex-wrap: wrap;">
+                <a href="https://www.instagram.com/semenovaa.m" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">
+                  Instagram @semenovaa.m
+                </a>
+                <a href="tel:+380970932697" class="btn btn-soft btn-sm">
+                  Запитати про курс
+                </a>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <div class="charity-banner">
+          <div>
+            <h3>Звіт по добру · Підтримуємо хвостиків разом</h3>
+            <p>Команда BIMCHIK регулярно допомагає тваринам, які потребують турботи та лікування. Долучайтеся до нашої доброї банки.</p>
+          </div>
+          <a href="https://send.monobank.ua/jar/8utAzQvLG6" target="_blank" rel="noopener" class="btn btn-primary">
+            Підтримати банку Monobank
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- Gallery -->
+    <section class="section" id="gallery">
+      <div class="container">
+        <div class="section-head section-head-row">
+          <div>
+            <span class="section-kicker">Наші пухнасті гості</span>
+            <h2 class="section-title">Щасливі після грумінгу</h2>
+          </div>
+          <a href="https://www.instagram.com/bimchik.ua" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">
+            Більше робіт в @bimchik.ua
+          </a>
+        </div>
+
+        <div class="gallery-strip">
+          <div class="gallery-item">
+            <img src="/images/spitz.jpg" alt="Померанський шпіц після стрижки в BIMCHIK" loading="lazy" />
+            <span class="gallery-caption">Шпіц · Комплекс</span>
+          </div>
+          <div class="gallery-item">
+            <img src="/images/yorkie.jpg" alt="Йоркширський тер'єр після стрижки в BIMCHIK" loading="lazy" />
+            <span class="gallery-caption">Йорк · Модельна</span>
+          </div>
+          <div class="gallery-item">
+            <img src="/images/cat.jpg" alt="Спокійний котик на грумінгу без стресу" loading="lazy" />
+            <span class="gallery-caption">Котики без стресу</span>
+          </div>
+          <div class="gallery-item">
+            <img src="/images/corgi.jpg" alt="Коргі після експрес-линьки" loading="lazy" />
+            <span class="gallery-caption">Коргі · Експрес-линька</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Real Google Maps Reviews -->
+    <section class="section" id="reviews">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-kicker">Відгуки на Google Картах</span>
+          <h2 class="section-title">Чому нам довіряють улюбленців</h2>
+        </div>
+
+        <div class="reviews-track">
+          <article class="review-card">
+            <div class="star-gold">★★★★★</div>
+            <p class="review-text">
+              «Водимо нашого Барні на стрижку саме сюди вже 3 роки. Завжди дуже уважне та дбайливе ставлення до песика: без стресу, з турботою і терпінням. Майстер Вікторія врахує не лише побажання власника, але і потурбується про комфорт тваринки.»
+            </p>
+            <div class="review-author">
+              <span>Альона Кучугурна</span>
+              <span style="color: var(--ink-400);">Вернадського, 10</span>
+            </div>
+          </article>
+
+          <article class="review-card">
+            <div class="star-gold">★★★★★</div>
+            <p class="review-text">
+              «Усі дівчата тут — справжні феї, які чудово ладнають і з собачками, і з кішечками. Моя киця до цього мала сильний стрес в інших салонах, а в Bimchik вона настільки спокійна, що під час вичісування навіть засинає!»
+            </p>
+            <div class="review-author">
+              <span>Олена Даниленко</span>
+              <span style="color: var(--ink-400);">Грумінг котів</span>
+            </div>
+          </article>
+
+          <article class="review-card">
+            <div class="star-gold">★★★★★</div>
+            <p class="review-text">
+              «Шпіц Укроп з Bimchik ще з 2023 року. Дуже зручно довіряти всьому салону — що у старшого майстра Марини, що у Аліни все на найвищому рівні. Величезний плюс — зоокрамничка в салоні зі смаколиками та топовим доглядом!»
+            </p>
+            <div class="review-author">
+              <span>Дмитро К.</span>
+              <span style="color: var(--ink-400);">Google Maps</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Contacts & 2 Maps -->
+    <section class="section" id="contacts">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-kicker">Контакти</span>
+          <h2 class="section-title">Чекаємо на вас у двох салонах Дніпра</h2>
+        </div>
+
+        <div class="maps-grid" id="maps-grid"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div id="footer-brand"></div>
+      <div class="footer-links">
+        <a href="tel:+380970932697">+38 (097) 093-26-97</a>
+        <a href="tel:+380968682218">+38 (096) 868-22-18</a>
+        <a href="https://www.instagram.com/bimchik.ua" target="_blank" rel="noopener">Instagram @bimchik.ua</a>
+        <a href="/groomer">Кабінет грумера</a>
+        <a href="/admin">Адмін-панель</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Mobile Fixed Bottom Navigation Bar -->
+  <nav class="mobile-tabbar" aria-label="Мобільна навігація">
+    <a href="#top" class="tabbar-item active" data-tab="top">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z"/>
+      </svg>
+      <span>Головна</span>
+    </a>
+    <a href="#price" class="tabbar-item" data-tab="price">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M4 6h16M4 12h16M4 18h10" stroke-linecap="round"/>
+      </svg>
+      <span>Прайс</span>
+    </a>
+    <button type="button" class="tabbar-book-btn" id="btn-tabbar-book" aria-label="Онлайн-запис">
+      <span class="tabbar-book-circle">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <rect x="3" y="4" width="18" height="18" rx="3"/>
+          <path d="M8 2v4M16 2v4M3 10h18M9 15l2 2 4-4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </span>
+      <span>Запис</span>
+    </button>
+    <button type="button" class="tabbar-item" id="btn-tabbar-my">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/>
+        <rect x="9" y="3" width="6" height="4" rx="1"/>
+      </svg>
+      <span>Мої записи</span>
+    </button>
+    <a href="#contacts" class="tabbar-item" data-tab="contacts">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M12 21s-7-5.7-7-11a7 7 0 1 1 14 0c0 5.3-7 11-7 11z"/>
+        <circle cx="12" cy="10" r="2.5"/>
+      </svg>
+      <span>Локації</span>
+    </a>
+  </nav>
+
+  <!-- 4-Step Online Booking Bottom Sheet -->
+  <div class="sheet-backdrop" id="booking-sheet" role="dialog" aria-modal="true" aria-labelledby="booking-sheet-title">
+    <div class="sheet-panel">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <div>
+          <h2 id="booking-sheet-title">Онлайн-запис у BIMCHIK</h2>
+          <div style="font-size: 0.78rem; color: var(--ink-500);" id="booking-step-sub">Крок 1 з 4 · Салон та послуга</div>
+        </div>
+        <button type="button" class="sheet-close" id="btn-close-booking" aria-label="Закрити">✕</button>
+      </div>
+      <div class="sheet-progress" id="booking-progress">
+        <div class="sheet-progress-bar current"></div>
+        <div class="sheet-progress-bar"></div>
+        <div class="sheet-progress-bar"></div>
+        <div class="sheet-progress-bar"></div>
+      </div>
+
+      <div class="sheet-body" id="booking-body"></div>
+
+      <div class="sheet-footer" id="booking-footer">
+        <div class="sheet-price-preview">
+          <small id="booking-dur-label">Орієнтовна вартість</small>
+          <strong class="tabular" id="booking-price-label">—</strong>
+        </div>
+        <div style="display: flex; gap: 8px;">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-book-back" style="display:none;">Назад</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-book-next">Далі →</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- My Bookings Lookup Sheet -->
+  <div class="sheet-backdrop" id="lookup-sheet" role="dialog" aria-modal="true" aria-labelledby="lookup-title">
+    <div class="sheet-panel" style="max-width: 520px;">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h2 id="lookup-title">Мої записи</h2>
+        <button type="button" class="sheet-close" id="btn-close-lookup" aria-label="Закрити">✕</button>
+      </div>
+      <div class="sheet-body">
+        <p style="margin:0; font-size:0.86rem; color: var(--ink-500);">
+          Введіть номер телефону або код бронювання (наприклад <strong>BM-2601</strong>), щоб переглянути статус або скасувати візит.
+        </p>
+        <form id="lookup-form" style="display:flex; gap:8px;">
+          <input type="text" id="lookup-input" class="input" placeholder="+380... або BM-2601" required />
+          <button type="submit" class="btn btn-primary btn-sm">Знайти</button>
+        </form>
+        <div id="lookup-results" style="display:flex; flex-direction:column; gap:10px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/common.js"></script>
+  <script src="/js/client.js"></script>
+</body>
+</html>
