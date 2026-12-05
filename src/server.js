@@ -14,9 +14,19 @@ const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const db = initDb();
 const app = express();
 
+app.set('trust proxy', 1);
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 app.use(attachUser(db));
+
+app.get('/api/health', (req, res) => {
+  try {
+    const row = db.prepare('SELECT COUNT(*) AS salons FROM salons').get();
+    res.json({ ok: true, service: 'bimchik', salons: row.salons });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: 'db_error' });
+  }
+});
 
 // API routes
 app.use('/api/auth', createAuthRouter(db));

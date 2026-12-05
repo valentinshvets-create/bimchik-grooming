@@ -49,7 +49,7 @@ function createAuthRouter(db) {
       return res.status(401).json({ error: 'Невірний логін або пароль' });
     }
 
-    setSessionCookie(res, user);
+    setSessionCookie(res, user, req);
     res.json({
       user: {
         id: user.id,

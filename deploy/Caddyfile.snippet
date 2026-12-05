@@ -1,0 +1,5 @@
+# Додайте цей блок у ваш /etc/caddy/Caddyfile (якщо на сервері використовується Caddy замість Nginx):
+bimchik.com.ua, www.bimchik.com.ua {
+    encode gzip zstd
+    reverse_proxy 127.0.0.1:3010
+}

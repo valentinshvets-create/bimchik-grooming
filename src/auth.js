@@ -50,16 +50,20 @@ function verifyToken(token) {
   }
 }
 
-function setSessionCookie(res, user) {
+function setSessionCookie(res, user, req = null) {
   const token = signPayload({
     uid: user.id,
     role: user.role,
     groomerId: user.groomer_id || null,
     exp: Date.now() + SESSION_TTL_MS,
   });
+  const isHttps = Boolean(
+    req && (req.secure || String(req.headers?.['x-forwarded-proto'] || '').includes('https'))
+  );
   res.cookie(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: 'lax',
+    secure: isHttps,
     maxAge: SESSION_TTL_MS,
     path: '/',
   });
