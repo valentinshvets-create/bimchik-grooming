@@ -90,11 +90,16 @@ function createPublicRouter(db) {
     const durationMin = Math.max(30, Math.min(240, Number(req.query.durationMin) || 120));
     const petType = req.query.petType === 'cat' ? 'cat' : 'dog';
     const groomerId = req.query.groomerId && req.query.groomerId !== 'any' ? Number(req.query.groomerId) : null;
+    const serviceId = req.query.serviceId ? Number(req.query.serviceId) : null;
     const daysCount = Math.max(7, Math.min(31, Number(req.query.days) || 21));
 
     if (!salonId) {
       return res.status(400).json({ error: 'Оберіть салон' });
     }
+
+    const service = serviceId
+      ? db.prepare('SELECT * FROM services WHERE id = ? AND active = 1').get(serviceId)
+      : null;
 
     const { date: startDate } = getKyivNow();
     const days = getDaysAvailability(db, {
@@ -104,6 +109,7 @@ function createPublicRouter(db) {
       durationMin,
       petType,
       groomerId,
+      service,
     });
 
     res.json({ startDate, days });
@@ -115,10 +121,15 @@ function createPublicRouter(db) {
     const durationMin = Math.max(30, Math.min(240, Number(req.query.durationMin) || 120));
     const petType = req.query.petType === 'cat' ? 'cat' : 'dog';
     const groomerId = req.query.groomerId && req.query.groomerId !== 'any' ? Number(req.query.groomerId) : null;
+    const serviceId = req.query.serviceId ? Number(req.query.serviceId) : null;
 
     if (!salonId || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
       return res.status(400).json({ error: 'Невірний салон або дата' });
     }
+
+    const service = serviceId
+      ? db.prepare('SELECT * FROM services WHERE id = ? AND active = 1').get(serviceId)
+      : null;
 
     const data = getAvailableSlots(db, {
       salonId,
@@ -126,6 +137,7 @@ function createPublicRouter(db) {
       durationMin,
       petType,
       groomerId,
+      service,
     });
     res.json(data);
   });

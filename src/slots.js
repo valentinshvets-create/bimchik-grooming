@@ -237,10 +237,9 @@ function getEligibleGroomers(db, { salonId, dateStr, petType = 'dog', groomerId 
   if (petType === 'cat') {
     groomers = groomers.filter((g) => g.handles_cats === 1);
   }
-  if (service && service.category === 'dog_complex' && service.price_top === null && !service.price_max) {
-    // e.g. Japanese Spitz has "-" under top master on price list
-    // Only filter out top master if explicitly unsupported and master/senior exist
-    if (service.price_master && service.price_senior && service.price_top === 0) {
+  if (service && service.category === 'dog_complex' && service.price_top === 0) {
+    // Services explicitly marked "-" for top master (e.g. Японський Шпіц has price_top = 0)
+    if (service.price_master || service.price_senior) {
       groomers = groomers.filter((g) => g.tier !== 'top');
     }
   }
@@ -256,18 +255,18 @@ function getEligibleGroomers(db, { salonId, dateStr, petType = 'dog', groomerId 
 }
 
 /**
- * Compute all slots for a salon + date + duration + petType (+ optional groomerId).
+ * Compute all slots for a salon + date + duration + petType (+ optional groomerId, service).
  */
 function getAvailableSlots(
   db,
-  { salonId, dateStr, durationMin = 120, petType = 'dog', groomerId = null, excludeBookingId = null, includePast = false }
+  { salonId, dateStr, durationMin = 120, petType = 'dog', groomerId = null, service = null, excludeBookingId = null, includePast = false }
 ) {
   const kyivNow = getKyivNow();
   if (!includePast && dateStr < kyivNow.date) {
     return { date: dateStr, slots: [], workingGroomers: [] };
   }
 
-  const eligible = getEligibleGroomers(db, { salonId, dateStr, petType, groomerId });
+  const eligible = getEligibleGroomers(db, { salonId, dateStr, petType, groomerId, service });
   if (!eligible.length) {
     return { date: dateStr, slots: [], workingGroomers: [] };
   }
@@ -333,7 +332,7 @@ function getAvailableSlots(
 /**
  * Build a multi-day summary (e.g. 21 days) so the mobile date strip shows badges/availability.
  */
-function getDaysAvailability(db, { salonId, startDate, days = 21, durationMin = 120, petType = 'dog', groomerId = null }) {
+function getDaysAvailability(db, { salonId, startDate, days = 21, durationMin = 120, petType = 'dog', groomerId = null, service = null }) {
   const result = [];
   for (let i = 0; i < days; i++) {
     const dateStr = addDays(startDate, i);
@@ -343,6 +342,7 @@ function getDaysAvailability(db, { salonId, startDate, days = 21, durationMin = 
       durationMin,
       petType,
       groomerId,
+      service,
     });
     const freeCount = slots.filter((s) => s.available).length;
     result.push({

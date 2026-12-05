@@ -569,7 +569,7 @@
         <div class="card-title-row">
           <h2>Додати нового майстра</h2>
         </div>
-        <form id="add-groomer-form" style="display:grid; gap:10px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items:end;">
+        <form id="add-groomer-form" style="display:grid; gap:10px; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); align-items:end;">
           <div class="field"><label>Ім'я майстра</label><input id="ng-name" class="input" placeholder="Ольга" required /></div>
           <div class="field">
             <label>Грейд</label>

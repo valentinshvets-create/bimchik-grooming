@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /groomer
+Disallow: /api/
+
+Sitemap: https://bimchik.com.ua/sitemap.xml

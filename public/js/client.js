@@ -340,6 +340,32 @@
     });
   }
 
+  function genitiveFirstName(fullName) {
+    const first = String(fullName || '').trim().split(/\s+/)[0] || '';
+    const map = {
+      Марина: 'Марини',
+      Вікторія: 'Вікторії',
+      Катерина: 'Катерини',
+      Аліна: 'Аліни',
+      Софія: 'Софії',
+      Дарина: 'Дарини',
+      Ольга: 'Ольги',
+      Анна: 'Анни',
+      Олена: 'Олени',
+      Ірина: 'Ірини',
+      Юлія: 'Юлії',
+      Наталія: 'Наталії',
+      Анастасія: 'Анастасії',
+      Дарʼя: 'Дарʼї',
+      Тетяна: 'Тетяни',
+    };
+    if (map[first]) return map[first];
+    if (first.endsWith('ія')) return `${first.slice(0, -1)}ї`;
+    if (first.endsWith('а')) return `${first.slice(0, -1)}и`;
+    if (first.endsWith('я')) return `${first.slice(0, -1)}і`;
+    return first;
+  }
+
   function renderTeam() {
     const grid = document.getElementById('groomers-grid');
     const salonsMap = new Map(state.salons.map((s) => [s.id, s.short_name]));
@@ -369,7 +395,7 @@
           </div>
           <div style="margin-top:auto; padding-top:6px;">
             <button type="button" class="btn btn-soft btn-sm btn-block" data-book-groomer="${g.id}" data-salon="${g.workingSalonIds[0] || g.primary_salon_id}">
-              Записатись до ${escapeHtml(g.name.split(' ')[0])}
+              Записатись до ${escapeHtml(genitiveFirstName(g.name))}
             </button>
           </div>
         </article>`;
@@ -624,7 +650,7 @@
 
       <div class="field">
         <label>3. Порода / послуга з прайсу</label>
-        <input type="search" id="bk-breed-search" class="input" placeholder="Швидкий пошук (наприклад: йорк, мальтіпу, шпіц, коргі)..." value="${escapeHtml(b.breedSearch)}" />
+        <input type="search" id="bk-breed-search" class="input" placeholder="Пошук породи (йорк, шпіц, коргі...)" value="${escapeHtml(b.breedSearch)}" />
         <div class="breed-list-scroll" id="bk-breed-list">
           ${availableServices
             .map((s) => {
@@ -763,11 +789,14 @@
     }
 
     const anyQuote = getCurrentQuote();
+    const svcSummary = svc
+      ? `${svc.breed_name}${svc.weight_label ? ` (${svc.weight_label})` : ''}`
+      : '';
 
     body.innerHTML = `
       <div style="font-size:0.86rem; color: var(--ink-500);">
         Салон: <strong style="color:var(--ink-900);">${escapeHtml(salon?.short_name || '')}</strong> ·
-        Послуга: <strong style="color:var(--ink-900);">${escapeHtml(svc?.breed_name || '')}</strong>
+        Послуга: <strong style="color:var(--ink-900);">${escapeHtml(svcSummary)}</strong>
       </div>
 
       <div class="groomer-pick-list">
@@ -835,6 +864,7 @@
         groomerId: String(b.groomerId),
         days: '21',
       });
+      if (b.serviceId) daysParams.set('serviceId', String(b.serviceId));
       const daysRes = await api(`/api/availability/days?${daysParams}`);
       b.daysSummary = daysRes.days || [];
 
@@ -868,6 +898,7 @@
         petType: b.petType,
         groomerId: String(b.groomerId),
       });
+      if (b.serviceId) params.set('serviceId', String(b.serviceId));
       const res = await api(`/api/availability/slots?${params}`);
       b.slots = res.slots || [];
     } catch (err) {
@@ -921,7 +952,13 @@
             )
             .join('')}
         </div>
-        ${!anyFree ? `<p style="font-size:0.82rem; color:var(--ink-500); margin:8px 0 0;">Усі слоти на цей день зайняті або час вже минув — оберіть іншу дату.</p>` : ''}
+        ${
+          !anyFree
+            ? `<p style="font-size:0.82rem; color:var(--ink-500); margin:8px 0 0;">Усі слоти на цей день зайняті або час вже минув — оберіть іншу дату.</p>`
+            : b.startMin === null
+            ? `<p style="font-size:0.82rem; color:var(--sky-700); font-weight:600; margin:8px 0 0;">Оберіть зручний час візиту, щоб перейти до підтвердження.</p>`
+            : ''
+        }
       `;
     }
 
@@ -996,13 +1033,14 @@
   }
 
   function renderBookingSuccess(body, bk) {
+    const addonsList = Array.isArray(bk.addons) ? bk.addons : [];
     body.innerHTML = `
       <div class="success-card">
         <div class="success-icon">✓</div>
         <h3 style="margin:0; font-size:1.28rem;">Запис створено!</h3>
         <div class="booking-code-pill">${escapeHtml(bk.booking_code)}</div>
         <p style="margin:0; font-size:0.87rem; color:var(--ink-500); max-width:38ch;">
-          Ми зарезервували слот у графіку майстра. Збережіть код запису — за ним можна перевірити статус або перенести візит.
+          Ми зарезервували слот у графіку майстра. Збережіть код запису — у розділі «Мої записи» за ним можна перевірити статус або скасувати візит.
         </p>
 
         <div class="summary-box" style="width:100%; text-align:left; margin-top:4px;">
@@ -1010,6 +1048,7 @@
           <div class="summary-row"><span>Коли</span><strong class="tabular">${escapeHtml(formatDateHuman(bk.date, state.kyivNow?.date))} · ${bk.start_time}–${bk.end_time}</strong></div>
           <div class="summary-row"><span>Майстер</span><strong>${escapeHtml(bk.groomer_name)}</strong></div>
           <div class="summary-row"><span>Послуга</span><strong>${escapeHtml(bk.service_title)}</strong></div>
+          ${addonsList.length ? `<div class="summary-row"><span>Додатково</span><strong>${escapeHtml(addonsList.map((a) => a.title).join(', '))}</strong></div>` : ''}
           <div class="summary-row"><span>Вартість</span><strong class="tabular">${escapeHtml(bk.price_display)}</strong></div>
         </div>
 
