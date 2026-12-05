@@ -3,5 +3,6 @@ data/*.db
 data/*.db-wal
 data/*.db-shm
 .env
+docker-compose.override.yml
 .DS_Store
 *.log
