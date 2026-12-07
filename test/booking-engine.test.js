@@ -489,4 +489,127 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
     assert.equal(adminDay10.breed, 'Шпіц власний');
     assert.equal(adminDay10.salary, 950);
   });
+
+  it('enforces booking status lifecycle: pending on client submit, rejects in_progress, auto-completes past slots unless manually overridden, and normalizes Instagram', async () => {
+    const aLogin = await req('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'admin', password: 'bimchik2026' },
+    });
+    assert.equal(aLogin.status, 200);
+    const aCookie = aLogin.setCookie[0].split(';')[0];
+
+    const boot = await req('/api/bootstrap');
+    const york = boot.json.services.find((s) => s.breed_name === 'Йорк' && s.weight_label === 'до 4 кг');
+    const alina = boot.json.groomers.find((g) => g.slug === 'alina');
+    const thursday = nextWeekday(4);
+
+    // 1. Client books via website with Instagram URL -> pending + normalized @handle
+    const createRes = await req('/api/bookings', {
+      method: 'POST',
+      body: {
+        salonId: 1,
+        groomerId: alina.id,
+        date: thursday,
+        startMin: 660,
+        petType: 'dog',
+        petName: 'Оскар',
+        serviceId: york.id,
+        clientName: 'Катя Тест',
+        clientPhone: '+380975554433',
+        clientInstagram: 'https://www.instagram.com/katya.oskar/?igsh=abc',
+      },
+    });
+    assert.equal(createRes.status, 201);
+    const bk = createRes.json.booking;
+    assert.equal(bk.status, 'pending');
+    assert.equal(bk.client_instagram, '@katya.oskar');
+
+    // 2. Calendar returns it in upcomingPending and statusCounts.pending
+    const cal1 = await req(`/api/admin/calendar?startDate=${thursday}&days=1`, { cookie: aCookie });
+    assert.equal(cal1.status, 200);
+    assert.ok(cal1.json.upcomingPending.some((p) => p.id === bk.id));
+    assert.ok(cal1.json.statusCounts.pending >= 1);
+
+    // 3. Legacy status 'in_progress' is rejected with 400
+    const badStatus = await req(`/api/admin/bookings/${bk.id}`, {
+      method: 'PATCH',
+      cookie: aCookie,
+      body: { status: 'in_progress' },
+    });
+    assert.equal(badStatus.status, 400);
+
+    // 4. Admin confirms pending booking -> confirmed, and can change manually to no_show (stays visible in calendar)
+    const confirmRes = await req(`/api/admin/bookings/${bk.id}`, {
+      method: 'PATCH',
+      cookie: aCookie,
+      body: { status: 'confirmed' },
+    });
+    assert.equal(confirmRes.status, 200);
+    assert.equal(confirmRes.json.booking.status, 'confirmed');
+    assert.equal(confirmRes.json.booking.auto_complete_disabled, 0);
+
+    const noShowRes = await req(`/api/admin/bookings/${bk.id}`, {
+      method: 'PATCH',
+      cookie: aCookie,
+      body: { status: 'no_show', client_instagram: '@katya_new' },
+    });
+    assert.equal(noShowRes.status, 200);
+    assert.equal(noShowRes.json.booking.status, 'no_show');
+    assert.equal(noShowRes.json.booking.client_instagram, '@katya_new');
+    assert.equal(noShowRes.json.booking.auto_complete_disabled, 1);
+
+    const calAfterNoShow = await req(`/api/admin/calendar?startDate=${thursday}&days=1`, { cookie: aCookie });
+    const dayBk = calAfterNoShow.json.days[0].bookings.find((x) => x.id === bk.id);
+    assert.ok(dayBk, 'no_show booking must stay visible on calendar');
+    assert.equal(dayBk.status, 'no_show');
+    assert.equal(dayBk.client_instagram, '@katya_new');
+
+    // 5. Auto-complete: past booking with auto_complete_disabled = 0 automatically becomes 'completed'
+    const yesterday = addDays(boot.json.kyivNow.date, -1);
+    const pastCreate = await req('/api/admin/bookings', {
+      method: 'POST',
+      cookie: aCookie,
+      body: {
+        salonId: 1,
+        groomerId: alina.id,
+        date: yesterday,
+        startTime: '10:00',
+        durationMin: 60,
+        breedName: 'Шпіц',
+        petName: 'Річі',
+        clientName: 'Минулий Клієнт',
+        clientPhone: '+380971230000',
+        clientInstagram: 'richi_spitz',
+        status: 'confirmed',
+        force: true,
+      },
+    });
+    assert.equal(pastCreate.status, 201);
+    const pastId = pastCreate.json.booking.id;
+    assert.equal(pastCreate.json.booking.client_instagram, '@richi_spitz');
+
+    // Simulate untouched booking that was created BEFORE its end time (auto_complete_disabled = 0)
+    const { DatabaseSync } = require('node:sqlite');
+    const directDb = new DatabaseSync(path.join(tmpDir, 'bimchik.db'));
+    directDb.prepare('UPDATE bookings SET auto_complete_disabled = 0, status = ? WHERE id = ?').run('confirmed', pastId);
+    directDb.close();
+
+    // Reading calendar automatically completes it
+    const calPast = await req(`/api/admin/calendar?startDate=${yesterday}&days=1`, { cookie: aCookie });
+    const autoCompleted = calPast.json.days[0].bookings.find((x) => x.id === pastId);
+    assert.equal(autoCompleted.status, 'completed');
+
+    // Manually changing that past booking to no_show sticks and is NOT overwritten on next calendar load
+    const manualNoShow = await req(`/api/admin/bookings/${pastId}`, {
+      method: 'PATCH',
+      cookie: aCookie,
+      body: { status: 'no_show' },
+    });
+    assert.equal(manualNoShow.status, 200);
+    assert.equal(manualNoShow.json.booking.status, 'no_show');
+
+    const calPast2 = await req(`/api/admin/calendar?startDate=${yesterday}&days=1`, { cookie: aCookie });
+    const stayedNoShow = calPast2.json.days[0].bookings.find((x) => x.id === pastId);
+    assert.equal(stayedNoShow.status, 'no_show');
+  });
 });

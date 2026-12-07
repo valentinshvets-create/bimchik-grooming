@@ -2,11 +2,15 @@ const express = require('express');
 const crypto = require('node:crypto');
 const { requireRole, hashPassword } = require('../auth');
 const {
+  VALID_BOOKING_STATUSES,
   getKyivNow,
   addDays,
   getDayOfWeek,
   minutesToTime,
   timeToMinutes,
+  normalizeInstagram,
+  isBookingEnded,
+  autoCompleteExpiredBookings,
   getGroomerShiftForDate,
   isGroomerFree,
   intervalsOverlap,
@@ -18,6 +22,7 @@ function createAdminRouter(db) {
   router.use(requireRole('admin'));
 
   router.get('/overview', (req, res) => {
+    autoCompleteExpiredBookings(db);
     const { date: today } = getKyivNow();
     const dateStr = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || ''))
       ? String(req.query.date)
@@ -132,6 +137,7 @@ function createAdminRouter(db) {
 
   // Google-Calendar-style range endpoint (Day = 1 day, Week = 7 days)
   router.get('/calendar', (req, res) => {
+    autoCompleteExpiredBookings(db);
     const kyivNow = getKyivNow();
     const today = kyivNow.date;
     const startDate = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.startDate || ''))
@@ -250,6 +256,39 @@ function createAdminRouter(db) {
     const completedCount = allBookings.filter((b) => b.status === 'completed').length;
     const expectedRevenue = activeBookings.reduce((sum, b) => sum + (b.total_price || 0), 0);
 
+    const statusCounts = {
+      all: allBookings.filter((b) => b.status !== 'cancelled').length,
+      pending: pendingCount,
+      confirmed: allBookings.filter((b) => b.status === 'confirmed').length,
+      completed: completedCount,
+      no_show: allBookings.filter((b) => b.status === 'no_show').length,
+      cancelled: allBookings.filter((b) => b.status === 'cancelled').length,
+    };
+
+    const upParams = [];
+    let upSql = `
+      SELECT b.id, b.booking_code, b.date, b.start_min, b.end_min, b.breed_name, b.pet_name,
+             b.client_name, b.salon_id, b.groomer_id, g.name AS groomer_name, g.avatar_color AS groomer_color,
+             s.short_name AS salon_short_name
+      FROM bookings b
+      JOIN groomers g ON g.id = b.groomer_id
+      JOIN salons s ON s.id = b.salon_id
+      WHERE b.status = 'pending'
+    `;
+    if (salonFilter) {
+      upSql += ' AND b.salon_id = ?';
+      upParams.push(salonFilter);
+    }
+    upSql += ' ORDER BY b.date ASC, b.start_min ASC LIMIT 30';
+    const upcomingPending = db
+      .prepare(upSql)
+      .all(...upParams)
+      .map((p) => ({
+        ...p,
+        start_time: minutesToTime(p.start_min),
+        end_time: minutesToTime(p.end_min),
+      }));
+
     const perSalon = salons.map((s) => {
       const row = db
         .prepare(
@@ -271,9 +310,12 @@ function createAdminRouter(db) {
       groomers,
       days,
       bookings: allBookings,
+      statusCounts,
+      upcomingPending,
       kpi: {
         totalActive: activeBookings.length,
         pending: pendingCount,
+        totalPendingAllDates: upcomingPending.length,
         completed: completedCount,
         expectedRevenue,
         workingGroomers: workingGroomerSet.size,
@@ -302,6 +344,7 @@ function createAdminRouter(db) {
   });
 
   router.get('/bookings', (req, res) => {
+    autoCompleteExpiredBookings(db);
     const params = [];
     const where = [];
     if (req.query.salonId && req.query.salonId !== 'all') {
@@ -322,8 +365,8 @@ function createAdminRouter(db) {
     }
     if (req.query.q) {
       const q = `%${String(req.query.q).trim()}%`;
-      where.push('(b.client_name LIKE ? OR b.client_phone LIKE ? OR b.pet_name LIKE ? OR b.breed_name LIKE ? OR b.booking_code LIKE ?)');
-      params.push(q, q, q, q, q);
+      where.push('(b.client_name LIKE ? OR b.client_phone LIKE ? OR b.client_instagram LIKE ? OR b.pet_name LIKE ? OR b.breed_name LIKE ? OR b.booking_code LIKE ?)');
+      params.push(q, q, q, q, q, q);
     }
 
     const sql = `
@@ -364,8 +407,14 @@ function createAdminRouter(db) {
     const totalPrice = Number(b.totalPrice) || 1100;
     const clientName = String(b.clientName || '').trim();
     const clientPhone = String(b.clientPhone || '').trim();
+    const clientInstagram = normalizeInstagram(b.clientInstagram ?? b.client_instagram);
     const clientNotes = String(b.clientNotes || '').trim();
-    const status = ['pending', 'confirmed', 'in_progress'].includes(b.status) ? b.status : 'confirmed';
+    const status = VALID_BOOKING_STATUSES.includes(b.status) ? b.status : 'confirmed';
+    const autoDisabled =
+      ['no_show', 'cancelled'].includes(status) ||
+      (status !== 'completed' && isBookingEnded(dateStr, endMin))
+        ? 1
+        : 0;
 
     if (!salonId || !groomerId || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr) || !clientName || !clientPhone) {
       return res.status(400).json({ error: "Заповніть обов'язкові поля (салон, майстер, дата, клієнт, телефон)" });
@@ -373,7 +422,7 @@ function createAdminRouter(db) {
 
     db.exec('BEGIN IMMEDIATE');
     try {
-      if (!b.force && !isGroomerFree(db, groomerId, salonId, dateStr, startMin, endMin)) {
+      if (!b.force && !['cancelled', 'no_show'].includes(status) && !isGroomerFree(db, groomerId, salonId, dateStr, startMin, endMin)) {
         db.exec('ROLLBACK');
         return res.status(409).json({
           error: 'Майстер зайнятий або не працює у цій філії в обраний час',
@@ -387,8 +436,8 @@ function createAdminRouter(db) {
             booking_code, salon_id, groomer_id, date, start_min, end_min,
             pet_type, pet_name, breed_name, pet_weight, service_title, addons_json,
             has_mats, total_price, price_display, duration_min,
-            client_name, client_phone, client_notes, status, created_by
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, ?, ?, 'admin')`
+            client_name, client_phone, client_instagram, client_notes, status, auto_complete_disabled, created_by
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'admin')`
         )
         .run(
           code,
@@ -408,8 +457,10 @@ function createAdminRouter(db) {
           durationMin,
           clientName,
           clientPhone,
+          clientInstagram,
           clientNotes,
-          status
+          status,
+          autoDisabled
         );
 
       const created = db.prepare('SELECT * FROM bookings WHERE id = ?').get(info.lastInsertRowid);
@@ -428,6 +479,9 @@ function createAdminRouter(db) {
     if (!existing) return res.status(404).json({ error: 'Запис не знайдено' });
 
     const b = req.body || {};
+    if (b.status !== undefined && !VALID_BOOKING_STATUSES.includes(b.status)) {
+      return res.status(400).json({ error: 'Недопустимий статус запису' });
+    }
     const salonId = b.salonId ? Number(b.salonId) : existing.salon_id;
     const groomerId = b.groomerId ? Number(b.groomerId) : existing.groomer_id;
     const dateStr = b.date ? String(b.date) : existing.date;
@@ -437,6 +491,10 @@ function createAdminRouter(db) {
     const status = b.status || existing.status;
     const totalPrice = b.totalPrice !== undefined ? Number(b.totalPrice) : existing.total_price;
     const priceDisplay = b.totalPrice !== undefined ? `${totalPrice} грн` : existing.price_display;
+    const clientInstagram =
+      b.client_instagram !== undefined || b.clientInstagram !== undefined
+        ? normalizeInstagram(b.client_instagram ?? b.clientInstagram)
+        : existing.client_instagram || '';
     const clientNotes = b.client_notes !== undefined ? String(b.client_notes) : existing.client_notes;
     const groomerNotes = b.groomer_notes !== undefined ? String(b.groomer_notes) : existing.groomer_notes;
 
@@ -446,6 +504,19 @@ function createAdminRouter(db) {
       dateStr !== existing.date ||
       startMin !== existing.start_min ||
       durationMin !== existing.duration_min;
+
+    let autoDisabled = existing.auto_complete_disabled ? 1 : 0;
+    if (b.status !== undefined && status !== existing.status) {
+      if (['no_show', 'cancelled'].includes(status)) {
+        autoDisabled = 1;
+      } else if (['pending', 'confirmed'].includes(status)) {
+        // Confirming an upcoming booking still allows auto-complete when its time passes;
+        // manually reverting an already-ended booking disables auto-complete so admin's choice sticks.
+        autoDisabled = isBookingEnded(dateStr, endMin) ? 1 : 0;
+      }
+    } else if (slotChanged && ['pending', 'confirmed'].includes(status) && !isBookingEnded(dateStr, endMin)) {
+      autoDisabled = 0;
+    }
 
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -461,8 +532,8 @@ function createAdminRouter(db) {
       db.prepare(
         `UPDATE bookings
          SET salon_id = ?, groomer_id = ?, date = ?, start_min = ?, end_min = ?,
-             duration_min = ?, status = ?, total_price = ?, price_display = ?,
-             client_notes = ?, groomer_notes = ?, updated_at = CURRENT_TIMESTAMP
+             duration_min = ?, status = ?, auto_complete_disabled = ?, total_price = ?, price_display = ?,
+             client_instagram = ?, client_notes = ?, groomer_notes = ?, updated_at = CURRENT_TIMESTAMP
          WHERE id = ?`
       ).run(
         salonId,
@@ -472,8 +543,10 @@ function createAdminRouter(db) {
         endMin,
         durationMin,
         status,
+        autoDisabled,
         totalPrice,
         priceDisplay,
+        clientInstagram,
         clientNotes,
         groomerNotes,
         id
@@ -689,7 +762,7 @@ function createAdminRouter(db) {
     const conflict = db
       .prepare(
         `SELECT start_min, end_min, booking_code FROM bookings
-         WHERE groomer_id = ? AND date = ? AND status IN ('pending', 'confirmed', 'in_progress')`
+         WHERE groomer_id = ? AND date = ? AND status IN ('pending', 'confirmed')`
       )
       .all(groomerId, dateStr)
       .find((x) => intervalsOverlap(startMin, endMin, x.start_min, x.end_min));
@@ -845,6 +918,7 @@ function createAdminRouter(db) {
 
   // Analytics
   router.get('/analytics', (req, res) => {
+    autoCompleteExpiredBookings(db);
     const bySalon = db
       .prepare(
         `SELECT s.id, s.short_name,

@@ -9,6 +9,7 @@
     formatDateHuman,
     formatShortDate,
     formatMoney,
+    instagramLinkHtml,
     statusBadge,
     tierBadge,
     initials,
@@ -43,6 +44,7 @@
     viewMode: 'day', // day | week | list
     groomersSubTab: 'monthly', // monthly | settings
     salonId: 'all',
+    statusFilter: 'all', // all | pending | confirmed | completed | no_show | cancelled
     highlightGroomerId: null,
     selectedDate: '',
     today: '',
@@ -376,6 +378,66 @@
       ? `${formatShortDate(cal.startDate).day}.${formatShortDate(cal.startDate).month}–${formatShortDate(cal.endDate).day}.${formatShortDate(cal.endDate).month}`
       : formatDateHuman(state.selectedDate, cal.today);
 
+    const sc = cal.statusCounts || {
+      all: cal.bookings.filter((b) => b.status !== 'cancelled').length,
+      pending: cal.kpi.pending || 0,
+      confirmed: cal.bookings.filter((b) => b.status === 'confirmed').length,
+      completed: cal.kpi.completed || 0,
+      no_show: cal.bookings.filter((b) => b.status === 'no_show').length,
+      cancelled: cal.bookings.filter((b) => b.status === 'cancelled').length,
+    };
+    const upcomingPending = cal.upcomingPending || [];
+    const totalPendingAll = upcomingPending.length;
+
+    const statusBarHtml = `
+      <div class="gcal-status-bar" id="admin-status-filter" aria-label="Фільтр за статусом">
+        <button type="button" class="gcal-status-chip ${state.statusFilter === 'all' ? 'active' : ''}" data-status-filter="all">
+          <span>Усі</span>
+          <span class="gcal-status-count tabular">${sc.all}</span>
+        </button>
+        <button type="button" class="gcal-status-chip is-pending-chip ${totalPendingAll > 0 ? 'has-items' : ''} ${state.statusFilter === 'pending' ? 'active' : ''}" data-status-filter="pending">
+          <span>⏳ Очікує</span>
+          <span class="gcal-status-count tabular">${totalPendingAll}</span>
+        </button>
+        <button type="button" class="gcal-status-chip ${state.statusFilter === 'confirmed' ? 'active' : ''}" data-status-filter="confirmed">
+          <span>Підтверджено</span>
+          <span class="gcal-status-count tabular">${sc.confirmed}</span>
+        </button>
+        <button type="button" class="gcal-status-chip ${state.statusFilter === 'completed' ? 'active' : ''}" data-status-filter="completed">
+          <span>✓ Завершено</span>
+          <span class="gcal-status-count tabular">${sc.completed}</span>
+        </button>
+        <button type="button" class="gcal-status-chip is-noshow-chip ${state.statusFilter === 'no_show' ? 'active' : ''}" data-status-filter="no_show">
+          <span>Не прийшов</span>
+          <span class="gcal-status-count tabular">${sc.no_show}</span>
+        </button>
+        <button type="button" class="gcal-status-chip ${state.statusFilter === 'cancelled' ? 'active' : ''}" data-status-filter="cancelled">
+          <span>Скасовано</span>
+          <span class="gcal-status-count tabular">${sc.cancelled}</span>
+        </button>
+      </div>`;
+
+    const pendingBannerHtml =
+      state.statusFilter === 'pending' && upcomingPending.length
+        ? `
+      <div class="gcal-pending-banner" id="gcal-pending-banner">
+        <strong>Заявки «Очікує» (${upcomingPending.length}):</strong>
+        ${upcomingPending
+          .map((p) => {
+            const sd = formatShortDate(p.date);
+            return `
+            <button type="button" class="gcal-pending-jump" data-jump-pending-date="${p.date}" data-jump-pending-id="${p.id}" title="Перейти на ${sd.day}.${sd.month} о ${p.start_time}">
+              <span class="gcal-pending-dot" style="background:${escapeHtml(p.groomer_color || '#f59e0b')};"></span>
+              <span class="tabular">${sd.day}.${sd.month} · ${p.start_time}</span>
+              <span>${escapeHtml(p.pet_name || p.breed_name)} (${escapeHtml(p.groomer_name.split(' ')[0])})</span>
+            </button>`;
+          })
+          .join('')}
+      </div>`
+        : state.statusFilter === 'pending'
+        ? `<div class="gcal-pending-banner" id="gcal-pending-banner"><strong>Нових заявок зі статусом «Очікує» наразі немає ✓</strong></div>`
+        : '';
+
     const bodyHtml =
       state.viewMode === 'list' ? buildBookingListHtml(cal) : buildGoogleCalendarHtml(cal, isWeek);
 
@@ -391,10 +453,10 @@
           <strong class="tabular">${cal.kpi.totalActive}</strong>
           <div class="kpi-sub">${escapeHtml(perSalonText)}</div>
         </div>
-        <div class="kpi-card">
+        <div class="kpi-card" id="kpi-pending-card" style="cursor:pointer;" title="Натисніть, щоб показати заявки «Очікує»">
           <small>Очікують підтвердження</small>
-          <strong class="tabular" style="color:${cal.kpi.pending ? 'var(--amber-600)' : 'var(--ink-900)'};">${cal.kpi.pending}</strong>
-          <div class="kpi-sub">Нові онлайн-заявки</div>
+          <strong class="tabular" style="color:${totalPendingAll ? 'var(--amber-600)' : 'var(--ink-900)'};">${totalPendingAll}</strong>
+          <div class="kpi-sub">${sc.pending === totalPendingAll ? 'Нові онлайн-заявки' : `На екрані: ${sc.pending} · усього: ${totalPendingAll}`}</div>
         </div>
         <div class="kpi-card">
           <small>Очікувана виручка</small>
@@ -408,6 +470,8 @@
         </div>
       </div>
 
+      ${statusBarHtml}
+      ${pendingBannerHtml}
       ${bodyHtml}
 
       <button type="button" class="gcal-fab" id="btn-fab-new" aria-label="Новий запис" title="Новий запис">+</button>
@@ -431,6 +495,32 @@
         state.viewMode = nextMode;
         await loadCalendar(state.selectedDate);
         renderTab();
+      });
+    });
+
+    root.querySelectorAll('[data-status-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextStatus = btn.dataset.statusFilter;
+        if (nextStatus === state.statusFilter) return;
+        state.statusFilter = nextStatus;
+        renderTab();
+      });
+    });
+
+    document.getElementById('kpi-pending-card')?.addEventListener('click', () => {
+      state.statusFilter = state.statusFilter === 'pending' ? 'all' : 'pending';
+      renderTab();
+    });
+
+    root.querySelectorAll('[data-jump-pending-date]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const targetDate = btn.dataset.jumpPendingDate;
+        const targetId = Number(btn.dataset.jumpPendingId);
+        state.selectedDate = targetDate;
+        await loadCalendar(targetDate);
+        renderTab();
+        const found = state.calendar?.bookings?.find((x) => x.id === targetId);
+        if (found) openBookingModal(found);
       });
     });
 
@@ -717,9 +807,15 @@
     // Day columns with packed overlapping events
     const dayColsHtml = days
       .map((d) => {
+        const dayBookingsSource =
+          state.statusFilter === 'all'
+            ? d.bookings
+            : (d.allBookings || d.bookings).filter((bk) => bk.status === state.statusFilter);
+        const dayBlocksSource = state.statusFilter === 'all' ? d.blocks : [];
+
         const combined = [
-          ...d.bookings.map((bk) => ({ kind: 'booking', ...bk })),
-          ...d.blocks.map((bl) => ({ kind: 'block', ...bl })),
+          ...dayBookingsSource.map((bk) => ({ kind: 'booking', ...bk })),
+          ...dayBlocksSource.map((bl) => ({ kind: 'block', ...bl })),
         ];
         const laidOut = layoutDayEvents(combined);
 
@@ -747,40 +843,60 @@
             const salonNum = salonIdxMap.get(ev.salon_id) || 1;
             const addonsShort = ev.addons?.length ? ` + ${ev.addons.map((a) => a.title.split(' ')[0]).join(', ')}` : '';
             const petLine = ev.pet_name ? `${ev.breed_name} · ${ev.pet_name}` : ev.breed_name;
-            const statusFlag =
+            const igBadgeHtml = instagramLinkHtml(ev.client_instagram, { onSlot: true, stopPropagation: true });
+
+            const statusFlagDay =
               ev.status === 'pending'
-                ? '<span class="gcal-ev-badge">Очікує</span>'
+                ? '<span class="gcal-ev-badge is-pending-badge">⏳ Очікує</span>'
+                : ev.status === 'confirmed'
+                ? '<span class="gcal-ev-badge">Підтверджено</span>'
                 : ev.status === 'completed'
-                ? '<span class="gcal-ev-badge">✓</span>'
-                : ev.status === 'in_progress'
-                ? '<span class="gcal-ev-badge">▶</span>'
+                ? '<span class="gcal-ev-badge">✓ Завершено</span>'
+                : ev.status === 'no_show'
+                ? '<span class="gcal-ev-badge is-noshow-badge">Не прийшов</span>'
+                : ev.status === 'cancelled'
+                ? '<span class="gcal-ev-badge is-noshow-badge">Скасовано</span>'
                 : '';
 
-            const tooltip = `${ev.start_time}–${ev.end_time} · ${petLine} · ${ev.client_name} (${ev.client_phone}) · ${ev.price_display}${addonsShort} · ${ev.groomer_name} (Салон ${salonNum})`;
+            const statusFlagWeek =
+              ev.status === 'pending'
+                ? '<span class="gcal-ev-badge is-pending-badge">Очікує</span>'
+                : ev.status === 'no_show'
+                ? '<span class="gcal-ev-badge is-noshow-badge">Не пр.</span>'
+                : ev.status === 'completed'
+                ? '<span class="gcal-ev-badge">✓</span>'
+                : ev.status === 'cancelled'
+                ? '<span class="gcal-ev-badge is-noshow-badge">Скас.</span>'
+                : '';
+
+            const igText = ev.client_instagram ? ` · IG: ${ev.client_instagram}` : '';
+            const tooltip = `${ev.start_time}–${ev.end_time} · ${petLine} · ${ev.client_name} (${ev.client_phone}${igText}) · ${ev.price_display}${addonsShort} · ${ev.groomer_name} (Салон ${salonNum})`;
 
             if (isWeek) {
               return `
                 <div class="gcal-event is-${ev.status} ${muted ? 'is-muted' : ''}"
-                     style="top:${top}px; height:${height}px; left:calc(${leftPct}% + 1px); width:calc(${colWidthPct}% - 2px); background:${escapeHtml(bg)};"
+                     style="top:${top}px; height:${height}px; left:calc(${leftPct}% + 1px); width:calc(${colWidthPct}% - 2px); --ev-bg:${escapeHtml(bg)};"
                      data-edit-booking="${ev.id}" title="${escapeHtml(tooltip)}">
                   <div class="gcal-ev-title">${escapeHtml(ev.pet_name || ev.breed_name)}</div>
                   <div class="gcal-ev-meta">${escapeHtml(ev.breed_name)}</div>
                   ${height >= 58 ? `<div class="gcal-ev-meta tabular">${escapeHtml(ev.price_display)}</div>` : ''}
+                  ${statusFlagWeek ? `<div style="margin-top:auto;">${statusFlagWeek}</div>` : ''}
                 </div>`;
             }
 
             return `
               <div class="gcal-event is-${ev.status} ${muted ? 'is-muted' : ''}"
-                   style="top:${top}px; height:${height}px; left:calc(${leftPct}% + 2px); width:calc(${colWidthPct}% - 4px); background:${escapeHtml(bg)};"
+                   style="top:${top}px; height:${height}px; left:calc(${leftPct}% + 2px); width:calc(${colWidthPct}% - 4px); --ev-bg:${escapeHtml(bg)};"
                    data-edit-booking="${ev.id}" title="${escapeHtml(tooltip)}">
                 <div class="gcal-ev-title">${escapeHtml(petLine)}</div>
                 <div class="gcal-ev-meta">${escapeHtml(ev.client_name)} · ${escapeHtml(ev.client_phone)}</div>
+                ${igBadgeHtml && height >= 84 ? `<div class="gcal-ev-meta">${igBadgeHtml}</div>` : ''}
                 <div class="gcal-ev-meta tabular">${escapeHtml(ev.price_display)}${escapeHtml(addonsShort)}</div>
                 ${
-                  height >= 72
+                  height >= 64
                     ? `<div class="gcal-ev-sub">
                         <span>С${salonNum} · ${escapeHtml(ev.groomer_name.split(' ')[0])}</span>
-                        ${statusFlag}
+                        ${statusFlagDay}
                       </div>`
                     : ''
                 }
@@ -1013,16 +1129,22 @@
         </div>
       </div>`;
 
-    if (!cal.bookings.length) {
-      return `${listHeader}<div class="empty-state"><h4>На цю дату записів немає</h4><p>Натисніть «+ Новий запис», щоб додати візит вручну.</p></div>`;
+    const filteredBookings =
+      state.statusFilter === 'all'
+        ? cal.bookings.filter((bk) => bk.status !== 'cancelled')
+        : cal.bookings.filter((bk) => bk.status === state.statusFilter);
+
+    if (!filteredBookings.length) {
+      return `${listHeader}<div class="empty-state"><h4>Записів за обраним фільтром немає</h4><p>Змініть фільтр статусу або натисніть «+ Новий запис», щоб додати візит вручну.</p></div>`;
     }
     return `
       ${listHeader}
       <div class="booking-cards two-col">
-        ${cal.bookings
-          .map(
-            (bk) => `
-          <article class="b-card is-${bk.status}" data-edit-booking="${bk.id}" style="cursor:pointer; border-left: 5px solid ${escapeHtml(bk.groomer_color || '#1fa2df')};">
+        ${filteredBookings
+          .map((bk) => {
+            const igHtml = instagramLinkHtml(bk.client_instagram, { stopPropagation: true });
+            return `
+          <article class="b-card is-${bk.status}" data-edit-booking="${bk.id}" style="cursor:pointer; border-left: 5px solid ${bk.status === 'no_show' ? '#78909c' : escapeHtml(bk.groomer_color || '#1fa2df')};">
             <div class="b-card-top">
               <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
                 <span class="b-time-badge tabular">${bk.start_time}–${bk.end_time}</span>
@@ -1036,14 +1158,15 @@
               <span>📍 ${escapeHtml(bk.salon_short_name)}</span>
               <span><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${escapeHtml(bk.groomer_color || '#1fa2df')};margin-right:4px;"></span>${escapeHtml(bk.groomer_name)}</span>
               <span>👤 ${escapeHtml(bk.client_name)} (${escapeHtml(bk.client_phone)})</span>
+              ${igHtml}
               <strong class="tabular">${escapeHtml(bk.price_display)}</strong>
             </div>
             <div class="b-actions">
               ${bk.status === 'pending' ? `<button type="button" class="btn btn-primary btn-xs" data-quick-confirm="${bk.id}">✓ Підтвердити</button>` : ''}
               <button type="button" class="btn btn-secondary btn-xs" data-edit-booking="${bk.id}">Редагувати / Перенести</button>
             </div>
-          </article>`
-          )
+          </article>`;
+          })
           .join('')}
       </div>`;
   }
@@ -1062,8 +1185,23 @@
     const defaultStart = bk?.start_time || preset.startTime || '10:00';
     title.textContent = isEdit ? `Запис ${bk.booking_code}` : 'Новий запис (телефон / рецепція)';
 
+    const igLinkInSummary = isEdit ? instagramLinkHtml(bk.client_instagram) : '';
+    const quickConfirmBar =
+      isEdit && bk.status === 'pending'
+        ? `
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:10px 12px; border-radius:var(--radius-sm); background:#fffbeb; border:1.5px dashed #f59e0b;">
+        <div style="display:flex; align-items:center; gap:8px;">
+          ${statusBadge('pending')}
+          <span style="font-size:0.82rem; font-weight:700; color:#92400e;">Нова заявка з сайту</span>
+        </div>
+        <button type="button" class="btn btn-success btn-xs" id="btn-modal-confirm">✓ Підтвердити запис</button>
+      </div>`
+        : '';
+
     body.innerHTML = `
       <form id="admin-bk-form" style="display:grid; gap:12px;">
+        ${quickConfirmBar}
+
         <div class="choice-grid">
           <div class="field">
             <label>Салон</label>
@@ -1134,11 +1272,18 @@
           </div>`
             : `
           <div class="summary-box">
+            <div class="summary-row"><span>Поточний статус</span><strong>${statusBadge(bk.status)}</strong></div>
             <div class="summary-row"><span>Улюбленець</span><strong>${escapeHtml(bk.pet_name || '—')} · ${escapeHtml(bk.breed_name)}</strong></div>
             <div class="summary-row"><span>Послуга</span><strong>${escapeHtml(bk.service_title)}</strong></div>
             <div class="summary-row"><span>Клієнт</span><strong>${escapeHtml(bk.client_name)} · <a href="tel:${escapeHtml(bk.client_phone)}">${escapeHtml(bk.client_phone)}</a></strong></div>
+            ${igLinkInSummary ? `<div class="summary-row"><span>Instagram</span><strong>${igLinkInSummary}</strong></div>` : ''}
           </div>`
         }
+
+        <div class="field">
+          <label for="ab-instagram">Instagram клієнта</label>
+          <input type="text" id="ab-instagram" class="input" placeholder="@nickname або посилання на профіль" value="${escapeHtml(bk?.client_instagram || '')}" />
+        </div>
 
         <div class="choice-grid">
           <div class="field">
@@ -1151,10 +1296,9 @@
               ${[
                 ['pending', 'Очікує'],
                 ['confirmed', 'Підтверджено'],
-                ['in_progress', 'У роботі'],
                 ['completed', 'Завершено'],
-                ['cancelled', 'Скасовано'],
                 ['no_show', 'Не прийшов'],
+                ['cancelled', 'Скасовано'],
               ]
                 .map(([val, lbl]) => `<option value="${val}" ${(bk?.status || 'confirmed') === val ? 'selected' : ''}>${lbl}</option>`)
                 .join('')}
@@ -1176,6 +1320,24 @@
 
     modal.classList.add('open');
 
+    const modalConfirmBtn = document.getElementById('btn-modal-confirm');
+    if (modalConfirmBtn && isEdit) {
+      modalConfirmBtn.addEventListener('click', async () => {
+        try {
+          await api(`/api/admin/bookings/${bk.id}`, {
+            method: 'PATCH',
+            body: { status: 'confirmed' },
+          });
+          toast('Запис підтверджено!', 'success');
+          closeModal();
+          await loadCalendar();
+          renderTab();
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      });
+    }
+
     document.getElementById('admin-bk-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       try {
@@ -1190,6 +1352,7 @@
               durationMin: Number(document.getElementById('ab-dur').value),
               totalPrice: Number(document.getElementById('ab-price').value),
               status: document.getElementById('ab-status').value,
+              client_instagram: document.getElementById('ab-instagram').value,
               client_notes: document.getElementById('ab-notes').value,
             },
           });
@@ -1209,6 +1372,7 @@
               serviceTitle: `${document.getElementById('ab-service').value} · ${document.getElementById('ab-breed').value}`,
               clientName: document.getElementById('ab-client').value,
               clientPhone: document.getElementById('ab-phone').value,
+              clientInstagram: document.getElementById('ab-instagram').value,
               totalPrice: Number(document.getElementById('ab-price').value),
               status: document.getElementById('ab-status').value,
               clientNotes: document.getElementById('ab-notes').value,

@@ -10,6 +10,8 @@ const {
   getEligibleGroomers,
   isGroomerFree,
   computePriceQuote,
+  normalizeInstagram,
+  autoCompleteExpiredBookings,
 } = require('../slots');
 
 function normalizePhone(raw) {
@@ -158,6 +160,7 @@ function createPublicRouter(db) {
     const hasMats = body.hasMats ? 1 : 0;
     const clientName = String(body.clientName || '').trim().slice(0, 80);
     const clientPhone = normalizePhone(body.clientPhone);
+    const clientInstagram = normalizeInstagram(body.clientInstagram);
     const clientNotes = String(body.clientNotes || '').trim().slice(0, 500);
     const requestedGroomerId =
       body.groomerId && body.groomerId !== 'any' ? Number(body.groomerId) : null;
@@ -277,8 +280,8 @@ function createPublicRouter(db) {
             booking_code, salon_id, groomer_id, date, start_min, end_min,
             pet_type, pet_name, breed_name, pet_weight, service_id, service_mode,
             service_title, addons_json, is_kitten, has_mats, total_price, price_display,
-            duration_min, client_name, client_phone, client_notes, status, created_by
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'client')`
+            duration_min, client_name, client_phone, client_instagram, client_notes, status, created_by
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'client')`
         )
         .run(
           bookingCode,
@@ -302,6 +305,7 @@ function createPublicRouter(db) {
           quote.durationMin,
           clientName,
           clientPhone,
+          clientInstagram,
           clientNotes
         );
 
@@ -333,6 +337,7 @@ function createPublicRouter(db) {
   });
 
   router.get('/bookings/lookup', (req, res) => {
+    autoCompleteExpiredBookings(db);
     const raw = String(req.query.q || '').trim();
     if (!raw || raw.length < 4) {
       return res.status(400).json({ error: 'Введіть номер телефону або код запису (наприклад BM-2601)' });
@@ -381,15 +386,16 @@ function createPublicRouter(db) {
   });
 
   router.post('/bookings/:code/cancel', (req, res) => {
+    autoCompleteExpiredBookings(db);
     const code = String(req.params.code || '').toUpperCase();
     const booking = db.prepare('SELECT * FROM bookings WHERE upper(booking_code) = ?').get(code);
     if (!booking) return res.status(404).json({ error: 'Запис не знайдено' });
-    if (['completed', 'cancelled'].includes(booking.status)) {
+    if (['completed', 'cancelled', 'no_show'].includes(booking.status)) {
       return res.status(400).json({ error: 'Цей запис уже не можна скасувати' });
     }
 
     db.prepare(
-      `UPDATE bookings SET status = 'cancelled', updated_at = CURRENT_TIMESTAMP WHERE id = ?`
+      `UPDATE bookings SET status = 'cancelled', auto_complete_disabled = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?`
     ).run(booking.id);
     res.json({ ok: true, booking_code: booking.booking_code });
   });

@@ -6,6 +6,7 @@
     api,
     formatDateHuman,
     formatShortDate,
+    instagramLinkHtml,
     statusBadge,
     tierBadge,
     initials,
@@ -54,6 +55,7 @@
       startTime: '',
       clientName: '',
       clientPhone: '',
+      clientInstagram: '',
       petName: '',
       clientNotes: '',
       submitting: false,
@@ -1016,6 +1018,11 @@
       </div>
 
       <div class="field">
+        <label for="bk-client-ig">Instagram</label>
+        <input type="text" id="bk-client-ig" class="input" placeholder="@nickname або посилання на профіль" value="${escapeHtml(b.clientInstagram)}" />
+      </div>
+
+      <div class="field">
         <label for="bk-pet-name">Кличка улюбленця</label>
         <input type="text" id="bk-pet-name" class="input" placeholder="Наприклад, Барні або Луна" value="${escapeHtml(b.petName)}" />
       </div>
@@ -1028,19 +1035,24 @@
 
     document.getElementById('bk-client-name').addEventListener('input', (e) => (b.clientName = e.target.value));
     document.getElementById('bk-client-phone').addEventListener('input', (e) => (b.clientPhone = e.target.value));
+    document.getElementById('bk-client-ig').addEventListener('input', (e) => (b.clientInstagram = e.target.value));
     document.getElementById('bk-pet-name').addEventListener('input', (e) => (b.petName = e.target.value));
     document.getElementById('bk-notes').addEventListener('input', (e) => (b.clientNotes = e.target.value));
   }
 
   function renderBookingSuccess(body, bk) {
     const addonsList = Array.isArray(bk.addons) ? bk.addons : [];
+    const igHtml = instagramLinkHtml(bk.client_instagram);
     body.innerHTML = `
       <div class="success-card">
         <div class="success-icon">✓</div>
-        <h3 style="margin:0; font-size:1.28rem;">Запис створено!</h3>
-        <div class="booking-code-pill">${escapeHtml(bk.booking_code)}</div>
+        <h3 style="margin:0; font-size:1.28rem;">Заявку надіслано!</h3>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:center;">
+          <div class="booking-code-pill">${escapeHtml(bk.booking_code)}</div>
+          ${statusBadge(bk.status || 'pending')}
+        </div>
         <p style="margin:0; font-size:0.87rem; color:var(--ink-500); max-width:38ch;">
-          Ми зарезервували слот у графіку майстра. Збережіть код запису — у розділі «Мої записи» за ним можна перевірити статус або скасувати візит.
+          Заявка потрапила у графік салону зі статусом «Очікує» — адміністратор скоро її підтвердить. Збережіть код запису для перевірки статусу в розділі «Мої записи».
         </p>
 
         <div class="summary-box" style="width:100%; text-align:left; margin-top:4px;">
@@ -1049,6 +1061,7 @@
           <div class="summary-row"><span>Майстер</span><strong>${escapeHtml(bk.groomer_name)}</strong></div>
           <div class="summary-row"><span>Послуга</span><strong>${escapeHtml(bk.service_title)}</strong></div>
           ${addonsList.length ? `<div class="summary-row"><span>Додатково</span><strong>${escapeHtml(addonsList.map((a) => a.title).join(', '))}</strong></div>` : ''}
+          ${igHtml ? `<div class="summary-row"><span>Instagram</span><strong>${igHtml}</strong></div>` : ''}
           <div class="summary-row"><span>Вартість</span><strong class="tabular">${escapeHtml(bk.price_display)}</strong></div>
         </div>
 
@@ -1127,6 +1140,7 @@
           hasMats: b.hasMats,
           clientName: b.clientName,
           clientPhone: b.clientPhone,
+          clientInstagram: b.clientInstagram,
           clientNotes: b.clientNotes,
         },
       });
@@ -1174,8 +1188,9 @@
         return;
       }
       box.innerHTML = res.bookings
-        .map(
-          (bk) => `
+        .map((bk) => {
+          const igHtml = instagramLinkHtml(bk.client_instagram);
+          return `
         <div class="summary-box" style="background: var(--surface);">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
             <strong class="tabular">${escapeHtml(bk.booking_code)} · ${escapeHtml(formatDateHuman(bk.date, state.kyivNow?.date))} о ${bk.start_time}</strong>
@@ -1183,6 +1198,7 @@
           </div>
           <div style="font-size:0.85rem; color:var(--ink-700);">${escapeHtml(bk.service_title)}</div>
           <div style="font-size:0.8rem; color:var(--ink-500);">📍 ${escapeHtml(bk.salon_short_name)} · Майстер: ${escapeHtml(bk.groomer_name)} · ${escapeHtml(bk.price_display)}</div>
+          ${igHtml ? `<div style="font-size:0.8rem;">${igHtml}</div>` : ''}
           <div style="display:flex; gap:8px; margin-top:4px; flex-wrap:wrap;">
             <a href="/api/bookings/${encodeURIComponent(bk.booking_code)}/calendar.ics" class="btn btn-soft btn-xs">📅 У календар</a>
             ${
@@ -1191,8 +1207,8 @@
                 : ''
             }
           </div>
-        </div>`
-        )
+        </div>`;
+        })
         .join('');
 
       box.querySelectorAll('[data-cancel-code]').forEach((btn) => {

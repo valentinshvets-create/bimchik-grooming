@@ -9,6 +9,7 @@
     formatDateHuman,
     formatShortDate,
     formatMoney,
+    instagramLinkHtml,
     statusBadge,
     tierBadge,
   } = window.Bimchik;
@@ -255,6 +256,7 @@
                 <div class="b-meta-row">
                   <span>👤 ${escapeHtml(bk.client_name)}</span>
                   <a href="tel:${escapeHtml(bk.client_phone)}" style="color:var(--sky-700); font-weight:700;">📞 ${escapeHtml(bk.client_phone)}</a>
+                  ${instagramLinkHtml(bk.client_instagram)}
                   <strong class="tabular" style="color:var(--ink-900);">${escapeHtml(bk.price_display)}</strong>
                 </div>
 
@@ -269,9 +271,8 @@
                 </div>
 
                 <div class="b-actions">
-                  ${bk.status === 'pending' ? `<button type="button" class="btn btn-primary btn-xs" data-set-status="${bk.id}" data-status="confirmed">Підтвердити</button>` : ''}
-                  ${['pending', 'confirmed'].includes(bk.status) ? `<button type="button" class="btn btn-primary btn-xs" data-set-status="${bk.id}" data-status="in_progress">▶ Почати роботу</button>` : ''}
-                  ${['confirmed', 'in_progress'].includes(bk.status) ? `<button type="button" class="btn btn-success btn-xs" data-set-status="${bk.id}" data-status="completed">✓ Завершити</button>` : ''}
+                  ${bk.status === 'pending' ? `<button type="button" class="btn btn-primary btn-xs" data-set-status="${bk.id}" data-status="confirmed">✓ Підтвердити</button>` : ''}
+                  ${bk.status === 'confirmed' ? `<button type="button" class="btn btn-success btn-xs" data-set-status="${bk.id}" data-status="completed">✓ Завершити</button>` : ''}
                   ${['pending', 'confirmed'].includes(bk.status) ? `<button type="button" class="btn btn-secondary btn-xs" data-set-status="${bk.id}" data-status="no_show">Не прийшов</button>` : ''}
                 </div>
               </article>`;

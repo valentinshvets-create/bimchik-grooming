@@ -92,6 +92,43 @@ function getGroomerShiftForDate(db, groomerId, dateStr) {
   };
 }
 
+const VALID_BOOKING_STATUSES = ['pending', 'confirmed', 'completed', 'cancelled', 'no_show'];
+
+function normalizeInstagram(raw) {
+  let str = String(raw || '').trim();
+  if (!str) return '';
+  // Strip protocol + instagram.com/ prefix if a full URL was pasted
+  str = str.replace(/^https?:\/\/(www\.)?(instagram\.com|instagr\.am)\//i, '');
+  str = str.replace(/^(www\.)?(instagram\.com|instagr\.am)\//i, '');
+  str = str.split(/[?#]/)[0].split('/')[0].replace(/^@+/, '').trim();
+  const handle = str.replace(/[^a-zA-Z0-9._]/g, '').slice(0, 30);
+  return handle ? `@${handle}` : '';
+}
+
+function isBookingEnded(dateStr, endMin, kyivNow = getKyivNow()) {
+  if (!dateStr) return false;
+  return dateStr < kyivNow.date || (dateStr === kyivNow.date && Number(endMin) <= kyivNow.minutes);
+}
+
+/**
+ * Automatically marks past/ended pending & confirmed bookings as 'completed'
+ * unless an admin or groomer manually overrode the status (auto_complete_disabled = 1).
+ */
+function autoCompleteExpiredBookings(db) {
+  const { date: today, minutes: nowMin } = getKyivNow();
+  try {
+    db.prepare(
+      `UPDATE bookings
+       SET status = 'completed', updated_at = CURRENT_TIMESTAMP
+       WHERE status IN ('pending', 'confirmed')
+         AND COALESCE(auto_complete_disabled, 0) = 0
+         AND (date < ? OR (date = ? AND end_min <= ?))`
+    ).run(today, today, nowMin);
+  } catch (err) {
+    console.error('autoCompleteExpiredBookings error:', err);
+  }
+}
+
 /**
  * Fetch busy intervals (active bookings + manual time blocks) for a groomer on a date.
  */
@@ -100,11 +137,11 @@ function getGroomerBusyIntervals(db, groomerId, dateStr, excludeBookingId = null
     ? `SELECT start_min, end_min, 'booking' AS kind
        FROM bookings
        WHERE groomer_id = ? AND date = ? AND id != ?
-         AND status IN ('pending', 'confirmed', 'in_progress')`
+         AND status IN ('pending', 'confirmed')`
     : `SELECT start_min, end_min, 'booking' AS kind
        FROM bookings
        WHERE groomer_id = ? AND date = ?
-         AND status IN ('pending', 'confirmed', 'in_progress')`;
+         AND status IN ('pending', 'confirmed')`;
 
   const bookings = excludeBookingId
     ? db.prepare(bookingSql).all(groomerId, dateStr, excludeBookingId)
@@ -359,12 +396,16 @@ function getDaysAvailability(db, { salonId, startDate, days = 21, durationMin = 
 module.exports = {
   KYIV_TZ,
   SLOT_STEP_MIN,
+  VALID_BOOKING_STATUSES,
   getKyivNow,
   addDays,
   getDayOfWeek,
   timeToMinutes,
   minutesToTime,
   intervalsOverlap,
+  normalizeInstagram,
+  isBookingEnded,
+  autoCompleteExpiredBookings,
   getGroomerShiftForDate,
   getGroomerBusyIntervals,
   isGroomerFree,

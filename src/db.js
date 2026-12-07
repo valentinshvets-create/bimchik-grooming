@@ -139,10 +139,12 @@ function initDb() {
       duration_min INTEGER NOT NULL DEFAULT 120,
       client_name TEXT NOT NULL,
       client_phone TEXT NOT NULL,
+      client_instagram TEXT DEFAULT '',
       client_notes TEXT DEFAULT '',
       groomer_notes TEXT DEFAULT '',
       status TEXT NOT NULL DEFAULT 'pending'
-        CHECK(status IN ('pending', 'confirmed', 'in_progress', 'completed', 'cancelled', 'no_show')),
+        CHECK(status IN ('pending', 'confirmed', 'completed', 'cancelled', 'no_show')),
+      auto_complete_disabled INTEGER NOT NULL DEFAULT 0,
       created_by TEXT DEFAULT 'client',
       created_at TEXT DEFAULT CURRENT_TIMESTAMP,
       updated_at TEXT DEFAULT CURRENT_TIMESTAMP
@@ -166,9 +168,22 @@ function initDb() {
     CREATE INDEX IF NOT EXISTS idx_monthly_sheet_date ON monthly_sheet_cells(date);
   `);
 
+  migrateBookingsSchema(db);
   seedIfEmpty(db);
   migrateDistinctGroomerColors(db);
   return db;
+}
+
+function migrateBookingsSchema(db) {
+  const cols = new Set(db.prepare('PRAGMA table_info(bookings)').all().map((c) => c.name));
+  if (!cols.has('client_instagram')) {
+    db.exec("ALTER TABLE bookings ADD COLUMN client_instagram TEXT DEFAULT ''");
+  }
+  if (!cols.has('auto_complete_disabled')) {
+    db.exec('ALTER TABLE bookings ADD COLUMN auto_complete_disabled INTEGER NOT NULL DEFAULT 0');
+  }
+  // Remove legacy 'in_progress' status by migrating existing rows to 'confirmed'
+  db.prepare("UPDATE bookings SET status = 'confirmed' WHERE status = 'in_progress'").run();
 }
 
 function migrateDistinctGroomerColors(db) {
@@ -659,8 +674,8 @@ function seedIfEmpty(db) {
         booking_code, salon_id, groomer_id, date, start_min, end_min,
         pet_type, pet_name, breed_name, pet_weight, service_id, service_mode,
         service_title, addons_json, is_kitten, has_mats, total_price, price_display,
-        duration_min, client_name, client_phone, client_notes, groomer_notes, status, created_by
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        duration_min, client_name, client_phone, client_instagram, client_notes, groomer_notes, status, created_by
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     const d0 = workingDates[0];
@@ -669,20 +684,20 @@ function seedIfEmpty(db) {
 
     const seedBookings = [
       // Day 0 — Вернадського, 10
-      ['BM-2601', s1, gViktoria, d0, 600, 720, 'dog', 'Барні', 'Йорк', 'до 4 кг', findServiceId('Йорк', 'до 4 кг'), 'complex', 'Повний комплекс · Йорк (до 4 кг)', '[]', 0, 0, 1200, '1200 грн', 120, 'Альона Кучугурна', '+380971122334', 'Як завжди, акуратна кругла мордочка', 'Спокійний хлопчик, любить смаколики після сушки', 'confirmed', 'client'],
-      ['BM-2602', s1, gViktoria, d0, 780, 900, 'cat', 'Луна', 'Короткошерсті котики', 'до 5 кг', findServiceId('Короткошерсті котики', 'до 5 кг'), 'complex', 'Повний комплекс · Короткошерсті котики (до 5 кг)', '[]', 0, 0, 1200, '1200 грн', 120, 'Олена Даниленко', '+380672233445', 'Наша киця до Вікторії, як завжди без стресу', 'Під час вичісування майже засинає, любить погладжування за вушком', 'confirmed', 'client'],
-      ['BM-2603', s1, gKateryna, d0, 660, 810, 'dog', 'Арчі', 'Ши-тцу', '4 кг +', findServiceId('Ши-тцу', '4 кг +'), 'complex', 'Повний комплекс · Ши-тцу (4 кг +)', JSON.stringify([{ title: 'Озонова ванна (SPA)', price: 350 }]), 0, 1, 1700, '1700 грн', 150, 'Єва Єлізарова', '+380503344556', 'Трохи є ковтунчики за вушками, хочемо озонову ванну', 'Обережно розбирати за вушками, додати кондиціонер', 'in_progress', 'client'],
-      ['BM-2604', s1, gAlina, d0, 630, 750, 'dog', 'Укроп', 'Шпіц', 'до 4 кг', findServiceId('Шпіц', 'до 4 кг'), 'complex', 'Повний комплекс · Шпіц (до 4 кг)', '[]', 0, 0, 1100, '1100 грн', 120, 'Дмитро К.', '+380634455667', 'Округла форма, без короткої стрижки машинкою', 'Чудово переносить компресор, постійний гість з 2023 року', 'confirmed', 'client'],
+      ['BM-2601', s1, gViktoria, d0, 600, 720, 'dog', 'Барні', 'Йорк', 'до 4 кг', findServiceId('Йорк', 'до 4 кг'), 'complex', 'Повний комплекс · Йорк (до 4 кг)', '[]', 0, 0, 1200, '1200 грн', 120, 'Альона Кучугурна', '+380971122334', '@alena.barney', 'Як завжди, акуратна кругла мордочка', 'Спокійний хлопчик, любить смаколики після сушки', 'confirmed', 'client'],
+      ['BM-2602', s1, gViktoria, d0, 780, 900, 'cat', 'Луна', 'Короткошерсті котики', 'до 5 кг', findServiceId('Короткошерсті котики', 'до 5 кг'), 'complex', 'Повний комплекс · Короткошерсті котики (до 5 кг)', '[]', 0, 0, 1200, '1200 грн', 120, 'Олена Даниленко', '+380672233445', '@olena.luna.cat', 'Наша киця до Вікторії, як завжди без стресу', 'Під час вичісування майже засинає, любить погладжування за вушком', 'confirmed', 'client'],
+      ['BM-2603', s1, gKateryna, d0, 660, 810, 'dog', 'Арчі', 'Ши-тцу', '4 кг +', findServiceId('Ши-тцу', '4 кг +'), 'complex', 'Повний комплекс · Ши-тцу (4 кг +)', JSON.stringify([{ title: 'Озонова ванна (SPA)', price: 350 }]), 0, 1, 1700, '1700 грн', 150, 'Єва Єлізарова', '+380503344556', '@eva.archi', 'Трохи є ковтунчики за вушками, хочемо озонову ванну', 'Обережно розбирати за вушками, додати кондиціонер', 'confirmed', 'client'],
+      ['BM-2604', s1, gAlina, d0, 630, 750, 'dog', 'Укроп', 'Шпіц', 'до 4 кг', findServiceId('Шпіц', 'до 4 кг'), 'complex', 'Повний комплекс · Шпіц (до 4 кг)', '[]', 0, 0, 1100, '1100 грн', 120, 'Дмитро К.', '+380634455667', '', 'Округла форма, без короткої стрижки машинкою', 'Чудово переносить компресор, постійний гість з 2023 року', 'confirmed', 'client'],
       // Day 0 — Воскресенська, 46
-      ['BM-2605', s2, gSofia, d0, 600, 720, 'dog', 'Коко', 'Мальтіпу', 'до 4 кг', findServiceId('Мальтіпу', 'до 4 кг'), 'complex', 'Повний комплекс · Мальтіпу (до 4 кг)', JSON.stringify([{ title: 'Гігієнічна чистка зубів', price: 150 }]), 0, 0, 1450, '1450 грн', 120, 'Віталія Максименко', '+380965566778', 'Плюшева мордочка teddy bear + чистка зубів', 'Дуже активна перші 5 хв, потім стоїть ідеально', 'confirmed', 'client'],
-      ['BM-2606', s2, gSofia, d0, 780, 900, 'dog', 'Тедді', 'Той Пудель', '', findServiceId('Той Пудель', ''), 'complex', 'Повний комплекс · Той Пудель', '[]', 0, 0, 1350, '1350 грн', 120, 'Ірина Савченко', '+380986677889', 'Азійський стиль, лапки-стовпчики', '', 'pending', 'client'],
-      ['BM-2607', s2, gDaryna, d0, 660, 780, 'dog', 'Марсель', 'Коргі / Коргі Флаффі', '', findServiceId('Коргі / Коргі Флаффі', ''), 'complex', 'Вичісування · Коргі / Коргі Флаффі', '[]', 0, 0, 1300, '1300–1400 грн', 120, 'Максим Бондар', '+380667788990', 'Сильна сезонна линька, прошу гарно вичесати штанці', '', 'confirmed', 'admin'],
+      ['BM-2605', s2, gSofia, d0, 600, 720, 'dog', 'Коко', 'Мальтіпу', 'до 4 кг', findServiceId('Мальтіпу', 'до 4 кг'), 'complex', 'Повний комплекс · Мальтіпу (до 4 кг)', JSON.stringify([{ title: 'Гігієнічна чистка зубів', price: 150 }]), 0, 0, 1450, '1450 грн', 120, 'Віталія Максименко', '+380965566778', '@vitalia.koko', 'Плюшева мордочка teddy bear + чистка зубів', 'Дуже активна перші 5 хв, потім стоїть ідеально', 'confirmed', 'client'],
+      ['BM-2606', s2, gSofia, d0, 780, 900, 'dog', 'Тедді', 'Той Пудель', '', findServiceId('Той Пудель', ''), 'complex', 'Повний комплекс · Той Пудель', '[]', 0, 0, 1350, '1350 грн', 120, 'Ірина Савченко', '+380986677889', '@iryna.teddy', 'Азійський стиль, лапки-стовпчики', '', 'pending', 'client'],
+      ['BM-2607', s2, gDaryna, d0, 660, 780, 'dog', 'Марсель', 'Коргі / Коргі Флаффі', '', findServiceId('Коргі / Коргі Флаффі', ''), 'complex', 'Вичісування · Коргі / Коргі Флаффі', '[]', 0, 0, 1300, '1300–1400 грн', 120, 'Максим Бондар', '+380667788990', '', 'Сильна сезонна линька, прошу гарно вичесати штанці', '', 'confirmed', 'admin'],
       // Day 1
-      ['BM-2608', s1, gMarina, d1, 660, 780, 'dog', 'Бонні', 'Мальтіпу', 'до 4 кг', findServiceId('Мальтіпу', 'до 4 кг'), 'complex', 'Повний комплекс · Мальтіпу (до 4 кг)', '[]', 0, 0, 1400, '1400 грн', 120, 'Анна Кравченко', '+380978899001', 'Запис до Марини на модельну стрижку', '', 'confirmed', 'client'],
-      ['BM-2609', s1, gViktoria, d1, 600, 750, 'cat', 'Сімба', 'Мейнкун', '', findServiceId('Мейнкун', ''), 'complex', 'Повний комплекс · Мейнкун', '[]', 0, 1, 1450, '1450 грн', 150, 'Олександр Мельник', '+380679900112', 'Великий лагідний мейнкун 7.5 кг', '', 'pending', 'client'],
-      ['BM-2610', s2, gSofia, d1, 720, 840, 'dog', 'Луї', 'Бішон Фрізе', '', findServiceId('Бішон Фрізе', ''), 'complex', 'Повний комплекс · Бішон Фрізе', JSON.stringify([{ title: 'Озонова ванна (SPA)', price: 350 }]), 0, 0, 1700, 'від 1700 грн', 150, 'Наталія Поліщук', '+380951020304', 'Хочемо зберегти обʼємну круглу голову', '', 'confirmed', 'client'],
+      ['BM-2608', s1, gMarina, d1, 660, 780, 'dog', 'Бонні', 'Мальтіпу', 'до 4 кг', findServiceId('Мальтіпу', 'до 4 кг'), 'complex', 'Повний комплекс · Мальтіпу (до 4 кг)', '[]', 0, 0, 1400, '1400 грн', 120, 'Анна Кравченко', '+380978899001', '@anna.bonnie', 'Запис до Марини на модельну стрижку', '', 'confirmed', 'client'],
+      ['BM-2609', s1, gViktoria, d1, 600, 750, 'cat', 'Сімба', 'Мейнкун', '', findServiceId('Мейнкун', ''), 'complex', 'Повний комплекс · Мейнкун', '[]', 0, 1, 1450, '1450 грн', 150, 'Олександр Мельник', '+380679900112', '@alex.simba', 'Великий лагідний мейнкун 7.5 кг', '', 'pending', 'client'],
+      ['BM-2610', s2, gSofia, d1, 720, 840, 'dog', 'Луї', 'Бішон Фрізе', '', findServiceId('Бішон Фрізе', ''), 'complex', 'Повний комплекс · Бішон Фрізе', JSON.stringify([{ title: 'Озонова ванна (SPA)', price: 350 }]), 0, 0, 1700, 'від 1700 грн', 150, 'Наталія Поліщук', '+380951020304', '', 'Хочемо зберегти обʼємну круглу голову', '', 'confirmed', 'client'],
       // Day 2
-      ['BM-2611', s1, gKateryna, d2, 660, 810, 'dog', 'Чарлі', 'Цвергшнауцер', '', findServiceId('Цвергшнауцер', ''), 'trimming', 'Тримінг · Цвергшнауцер', '[]', 0, 0, 1600, '1600 грн', 150, 'Сергій Коваленко', '+380502030405', 'Плановий тримінг спинки та боків', '', 'confirmed', 'client'],
+      ['BM-2611', s1, gKateryna, d2, 660, 810, 'dog', 'Чарлі', 'Цвергшнауцер', '', findServiceId('Цвергшнауцер', ''), 'trimming', 'Тримінг · Цвергшнауцер', '[]', 0, 0, 1600, '1600 грн', 150, 'Сергій Коваленко', '+380502030405', '@sergii.charlie', 'Плановий тримінг спинки та боків', '', 'confirmed', 'client'],
     ];
 
     for (const row of seedBookings) {

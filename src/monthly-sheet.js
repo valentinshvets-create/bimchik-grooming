@@ -1,4 +1,10 @@
-const { getKyivNow, getDayOfWeek, minutesToTime, getGroomerShiftForDate } = require('./slots');
+const {
+  getKyivNow,
+  getDayOfWeek,
+  minutesToTime,
+  getGroomerShiftForDate,
+  autoCompleteExpiredBookings,
+} = require('./slots');
 
 function addMonthsYm(year, month, offset) {
   const dt = new Date(Date.UTC(year, month - 1 + offset, 1, 12, 0, 0));
@@ -10,6 +16,7 @@ function addMonthsYm(year, month, offset) {
  * When groomerId is provided, returns a strictly scoped personal sheet for that groomer only.
  */
 function buildMonthlySheet(db, { monthQuery = '', groomerId = null } = {}) {
+  autoCompleteExpiredBookings(db);
   const { date: today } = getKyivNow();
   const [todayYear, todayMonth] = today.split('-').map(Number);
 

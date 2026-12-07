@@ -251,10 +251,43 @@ a {
 
 .status-pending { background: var(--amber-100); color: var(--amber-600); }
 .status-confirmed { background: var(--sky-100); color: var(--sky-700); }
-.status-in_progress { background: var(--indigo-100); color: var(--indigo-600); }
 .status-completed { background: var(--mint-100); color: var(--mint-600); }
 .status-cancelled { background: var(--rose-100); color: var(--rose-600); }
-.status-no_show { background: #f1f5f9; color: var(--ink-500); }
+.status-no_show { background: #e2e8f0; color: #475569; }
+
+.ig-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #c13584;
+  font-weight: 700;
+  text-decoration: none;
+  transition: opacity 0.14s ease;
+}
+
+.ig-link:hover {
+  text-decoration: underline;
+  opacity: 0.86;
+}
+
+.ig-link.is-on-slot {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.2);
+  padding: 1px 6px;
+  border-radius: 99px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  width: fit-content;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ig-link.is-on-slot:hover {
+  background: rgba(255, 255, 255, 0.34);
+  text-decoration: none;
+}
 
 .tier-badge {
   display: inline-flex;

@@ -1,10 +1,13 @@
 const express = require('express');
 const { requireRole } = require('../auth');
 const {
+  VALID_BOOKING_STATUSES,
   getKyivNow,
   addDays,
   minutesToTime,
   timeToMinutes,
+  isBookingEnded,
+  autoCompleteExpiredBookings,
   getGroomerShiftForDate,
   intervalsOverlap,
 } = require('../slots');
@@ -22,6 +25,7 @@ function createGroomerRouter(db) {
   }
 
   router.get('/day', (req, res) => {
+    autoCompleteExpiredBookings(db);
     const groomerId = resolveGroomerId(req);
     if (!groomerId) return res.status(400).json({ error: 'Грумера не знайдено' });
 
@@ -95,6 +99,7 @@ function createGroomerRouter(db) {
   });
 
   router.get('/week', (req, res) => {
+    autoCompleteExpiredBookings(db);
     const groomerId = resolveGroomerId(req);
     if (!groomerId) return res.status(400).json({ error: 'Грумера не знайдено' });
 
@@ -226,19 +231,30 @@ function createGroomerRouter(db) {
       return res.status(403).json({ error: 'Це запис іншого майстра' });
     }
 
-    const allowedStatuses = ['pending', 'confirmed', 'in_progress', 'completed', 'cancelled', 'no_show'];
-    const nextStatus =
-      req.body?.status && allowedStatuses.includes(req.body.status) ? req.body.status : existing.status;
+    const reqStatus = req.body?.status;
+    if (reqStatus !== undefined && !VALID_BOOKING_STATUSES.includes(reqStatus)) {
+      return res.status(400).json({ error: 'Недопустимий статус запису' });
+    }
+    const nextStatus = reqStatus || existing.status;
     const nextNotes =
       typeof req.body?.groomer_notes === 'string'
         ? req.body.groomer_notes.trim().slice(0, 500)
         : existing.groomer_notes;
 
+    let autoDisabled = existing.auto_complete_disabled ? 1 : 0;
+    if (reqStatus !== undefined && nextStatus !== existing.status) {
+      if (['no_show', 'cancelled'].includes(nextStatus)) {
+        autoDisabled = 1;
+      } else if (['pending', 'confirmed'].includes(nextStatus)) {
+        autoDisabled = isBookingEnded(existing.date, existing.end_min) ? 1 : 0;
+      }
+    }
+
     db.prepare(
       `UPDATE bookings
-       SET status = ?, groomer_notes = ?, updated_at = CURRENT_TIMESTAMP
+       SET status = ?, auto_complete_disabled = ?, groomer_notes = ?, updated_at = CURRENT_TIMESTAMP
        WHERE id = ?`
-    ).run(nextStatus, nextNotes, bookingId);
+    ).run(nextStatus, autoDisabled, nextNotes, bookingId);
 
     const updated = db.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId);
     res.json({
@@ -269,7 +285,7 @@ function createGroomerRouter(db) {
       .prepare(
         `SELECT start_min, end_min, booking_code
          FROM bookings
-         WHERE groomer_id = ? AND date = ? AND status IN ('pending', 'confirmed', 'in_progress')`
+         WHERE groomer_id = ? AND date = ? AND status IN ('pending', 'confirmed')`
       )
       .all(groomerId, dateStr);
 
@@ -330,7 +346,7 @@ function createGroomerRouter(db) {
       const hasActive = db
         .prepare(
           `SELECT COUNT(*) AS cnt FROM bookings
-           WHERE groomer_id = ? AND date = ? AND status IN ('pending', 'confirmed', 'in_progress')`
+           WHERE groomer_id = ? AND date = ? AND status IN ('pending', 'confirmed')`
         )
         .get(groomerId, dateStr);
       if (hasActive.cnt > 0) {

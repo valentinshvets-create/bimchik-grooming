@@ -11,7 +11,6 @@ window.Bimchik = (() => {
   const STATUS_META = {
     pending: { label: 'Очікує', cls: 'status-pending' },
     confirmed: { label: 'Підтверджено', cls: 'status-confirmed' },
-    in_progress: { label: 'У роботі', cls: 'status-in_progress' },
     completed: { label: 'Завершено', cls: 'status-completed' },
     cancelled: { label: 'Скасовано', cls: 'status-cancelled' },
     no_show: { label: 'Не прийшов', cls: 'status-no_show' },
@@ -150,6 +149,31 @@ window.Bimchik = (() => {
       .join('');
   }
 
+  function formatInstagram(raw) {
+    let str = String(raw || '').trim();
+    if (!str) return null;
+    str = str.replace(/^https?:\/\/(www\.)?(instagram\.com|instagr\.am)\//i, '');
+    str = str.replace(/^(www\.)?(instagram\.com|instagr\.am)\//i, '');
+    str = str.split(/[?#]/)[0].split('/')[0].replace(/^@+/, '').trim();
+    const clean = str.replace(/[^a-zA-Z0-9._]/g, '').slice(0, 30);
+    if (!clean) return null;
+    return {
+      username: clean,
+      handle: `@${clean}`,
+      url: `https://www.instagram.com/${encodeURIComponent(clean)}/`,
+    };
+  }
+
+  function instagramLinkHtml(raw, opts = {}) {
+    const ig = formatInstagram(raw);
+    if (!ig) return '';
+    const onSlot = Boolean(opts.onSlot);
+    const cls = onSlot ? 'ig-link is-on-slot' : 'ig-link';
+    const iconSize = onSlot ? 11 : 14;
+    const stopProp = opts.stopPropagation ? ' onclick="event.stopPropagation();"' : '';
+    return `<a href="${ig.url}" target="_blank" rel="noopener noreferrer" class="${cls}" title="Відкрити Instagram ${escapeHtml(ig.handle)}"${stopProp}><svg width="${iconSize}" height="${iconSize}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" style="flex-shrink:0;"><rect x="2.5" y="2.5" width="19" height="19" rx="5"/><circle cx="12" cy="12" r="4.2"/><circle cx="17.5" cy="6.5" r="1.2" fill="currentColor" stroke="none"/></svg><span>${escapeHtml(ig.handle)}</span></a>`;
+  }
+
   function statusBadge(status) {
     const m = STATUS_META[status] || { label: status, cls: 'status-pending' };
     return `<span class="status-pill ${m.cls}">${escapeHtml(m.label)}</span>`;
@@ -174,6 +198,8 @@ window.Bimchik = (() => {
     formatShortDate,
     formatMoney,
     initials,
+    formatInstagram,
+    instagramLinkHtml,
     statusBadge,
     tierBadge,
   };
