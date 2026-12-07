@@ -362,104 +362,765 @@ body.panel-page {
   padding-top: 4px;
 }
 
-/* Visual Timeline Grid (Slots x Groomers) */
-.timeline-scroll {
-  overflow-x: auto;
+/* Google-Calendar-Style Day & Week Schedule Board */
+.gcal-shell {
+  background: var(--surface);
   border: 1.5px solid var(--line);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.gcal-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
   background: var(--surface);
 }
 
-.timeline-grid {
-  display: grid;
-  min-width: 640px;
+.gcal-toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
-.tl-header {
+.gcal-month-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--ink-900);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+@media (min-width: 640px) {
+  .gcal-month-title {
+    font-size: 1.18rem;
+  }
+}
+
+.gcal-nav-arrows {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.gcal-icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-700);
   display: grid;
-  border-bottom: 1.5px solid var(--line);
+  place-items: center;
+  font-size: 1rem;
+  font-weight: 800;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.gcal-icon-btn:hover {
   background: var(--sky-50);
-  position: sticky;
-  top: 0;
-  z-index: 3;
+  border-color: var(--sky-400);
+  color: var(--sky-700);
 }
 
-.tl-corner, .tl-groomer-col-head {
-  padding: 10px 10px;
-  border-right: 1px solid var(--line);
-  font-size: 0.8rem;
+.gcal-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gcal-today-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink-900);
+  font-size: 0.78rem;
   font-weight: 800;
 }
 
-.tl-groomer-col-head small {
-  display: block;
-  font-weight: 600;
-  color: var(--ink-500);
-  font-size: 0.7rem;
+.gcal-today-btn:hover {
+  background: var(--sky-50);
+  border-color: var(--sky-400);
 }
 
-.tl-body {
-  display: grid;
+.gcal-today-cal-box {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  border: 1.5px solid var(--ink-700);
+  font-size: 0.68rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.gcal-date-input {
+  width: 132px;
+  min-height: 34px !important;
+  padding: 4px 8px !important;
+  font-size: 0.78rem !important;
+  border-radius: var(--radius-pill) !important;
+}
+
+@media (max-width: 480px) {
+  .gcal-date-input {
+    width: 118px;
+  }
+}
+
+/* Groomer color legend bar */
+.gcal-legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-tint);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.gcal-legend::-webkit-scrollbar {
+  display: none;
+}
+
+.gcal-legend-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--line);
+  background: var(--surface);
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--ink-700);
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: all 0.14s ease;
+}
+
+.gcal-legend-chip:hover {
+  border-color: var(--sky-400);
+}
+
+.gcal-legend-chip.active {
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 3px 10px rgba(20, 39, 54, 0.18);
+}
+
+.gcal-legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.gcal-legend-chip.active .gcal-legend-dot {
+  background: #fff !important;
+}
+
+/* Swipeable viewport */
+.gcal-swipe-viewport {
+  overflow: hidden;
+  touch-action: pan-y;
   position: relative;
 }
 
-.tl-hours-col {
-  border-right: 1px solid var(--line);
-  background: #fbfdff;
+.gcal-swipe-content {
+  will-change: transform;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.tl-hour-cell {
-  height: 54px;
-  padding: 4px 8px;
-  border-bottom: 1px dashed var(--line);
+.gcal-swipe-content.is-dragging {
+  transition: none;
+}
+
+.gcal-swipe-content.slide-from-right {
+  animation: gcalSlideFromRight 0.22s var(--ease);
+}
+
+.gcal-swipe-content.slide-from-left {
+  animation: gcalSlideFromLeft 0.22s var(--ease);
+}
+
+@keyframes gcalSlideFromRight {
+  from { opacity: 0.55; transform: translateX(36px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes gcalSlideFromLeft {
+  from { opacity: 0.55; transform: translateX(-36px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+/* Sticky Day / Week column header + 2 Salon Schedule Strips */
+.gcal-sticky-top {
+  background: var(--surface);
+  border-bottom: 1.5px solid var(--line);
+  position: sticky;
+  top: 0;
+  z-index: 6;
+}
+
+.gcal-days-head {
+  display: grid;
+  align-items: center;
+  border-bottom: 1px solid #edf4fa;
+}
+
+.gcal-gutter-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.65rem;
+  font-weight: 800;
+  color: var(--ink-400);
+  text-transform: uppercase;
+  padding: 6px 2px;
+}
+
+.gcal-day-head-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 7px 2px;
+  border-left: 1px solid #edf4fa;
+  transition: background 0.14s ease;
+}
+
+.gcal-day-head-btn:hover {
+  background: var(--sky-50);
+}
+
+.gcal-day-head-btn .gcal-dow {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--ink-500);
+  line-height: 1;
+}
+
+.gcal-day-head-btn .gcal-dnum {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: var(--ink-900);
+  line-height: 1;
+}
+
+.gcal-day-head-btn.is-today .gcal-dow {
+  color: #1a73e8;
+}
+
+.gcal-day-head-btn.is-today .gcal-dnum {
+  background: #1a73e8;
+  color: #fff;
+  box-shadow: 0 3px 10px rgba(26, 115, 232, 0.34);
+}
+
+.gcal-day-head-btn.is-selected:not(.is-today) .gcal-dnum {
+  background: var(--sky-100);
+  color: var(--sky-700);
+}
+
+.gcal-day-head-single {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-left: 1px solid #edf4fa;
+}
+
+.gcal-day-head-single-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.gcal-day-pill-badge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.gcal-day-pill-badge span {
+  font-size: 0.66rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: var(--ink-500);
+  line-height: 1;
+}
+
+.gcal-day-pill-badge strong {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 1.05rem;
+  font-weight: 800;
+  background: var(--sky-100);
+  color: var(--sky-700);
+}
+
+.gcal-day-pill-badge.is-today span {
+  color: #1a73e8;
+}
+
+.gcal-day-pill-badge.is-today strong {
+  background: #1a73e8;
+  color: #fff;
+  box-shadow: 0 3px 10px rgba(26, 115, 232, 0.34);
+}
+
+.gcal-swipe-hint {
   font-size: 0.72rem;
   font-weight: 700;
   color: var(--ink-400);
+  white-space: nowrap;
 }
 
-.tl-lane {
-  position: relative;
-  border-right: 1px solid var(--line);
-  background: repeating-linear-gradient(
-    to bottom,
-    transparent,
-    transparent 53px,
-    rgba(184, 221, 244, 0.45) 53px,
-    rgba(184, 221, 244, 0.45) 54px
-  );
+/* Two Salon Schedule Colored Strips (Salon 1 & Salon 2) */
+.gcal-salon-strips {
+  display: flex;
+  flex-direction: column;
+  background: #fafdff;
 }
 
-.tl-event {
-  position: absolute;
-  left: 4px;
-  right: 4px;
-  border-radius: 10px;
-  padding: 6px 8px;
-  font-size: 0.74rem;
+.gcal-strip-row {
+  display: grid;
+  align-items: stretch;
+  min-height: 26px;
+  border-bottom: 1px solid #edf4fa;
+  transition: opacity 0.16s ease;
+}
+
+.gcal-strip-row:last-child {
+  border-bottom: none;
+}
+
+.gcal-strip-row.is-dimmed {
+  opacity: 0.34;
+}
+
+.gcal-strip-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 4px;
+  font-size: 0.65rem;
+  font-weight: 800;
+  color: var(--ink-700);
+  background: #f4f9fd;
+}
+
+.gcal-salon-num {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: var(--ink-900);
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.gcal-salon-num.s2 {
+  background: var(--sky-600);
+}
+
+.gcal-strip-cell {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 3px;
+  border-left: 1px solid #edf4fa;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* Day view: sleek full-width colored bars showing groomer names */
+.gcal-strip-seg {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 21px;
+  border-radius: 5px;
+  padding: 0 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.22);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: filter 0.14s ease, opacity 0.14s ease;
+}
+
+.gcal-strip-seg .seg-hours {
+  display: none;
+  opacity: 0.88;
+  font-weight: 600;
+}
+
+@media (min-width: 640px) {
+  .gcal-strip-seg .seg-hours {
+    display: inline;
+  }
+}
+
+.gcal-strip-seg:hover {
+  filter: brightness(1.06);
+}
+
+.gcal-strip-seg.is-muted {
+  opacity: 0.22;
+}
+
+/* Week view: ultra-compact numbered pills ("1", "2") like Google Calendar screenshot */
+.gcal-strip-pill {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 18px;
+  border-radius: 4px;
+  padding: 0 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 0.65rem;
+  font-weight: 800;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.22);
+  white-space: nowrap;
   overflow: hidden;
   cursor: pointer;
-  border: 1.5px solid transparent;
-  box-shadow: 0 3px 10px rgba(17, 74, 112, 0.08);
-  transition: transform 0.14s ease;
 }
 
-.tl-event:hover {
-  transform: scale(1.01);
-  z-index: 4;
+.gcal-strip-pill .pill-name {
+  display: none;
+  margin-left: 3px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.tl-event.booking-pending { background: #fff7e6; border-color: #f3c46b; color: #7a4b00; }
-.tl-event.booking-confirmed { background: #e3f4fe; border-color: #6bc4f4; color: #0b4a6e; }
-.tl-event.booking-in_progress { background: #eef2ff; border-color: #8196f3; color: #243891; }
-.tl-event.booking-completed { background: #e5f9f0; border-color: #6fd3a7; color: #0a5c3c; }
-.tl-event.block-item {
-  background: repeating-linear-gradient(-45deg, #f1f5f9, #f1f5f9 6px, #e6edf3 6px, #e6edf3 12px);
-  border-color: #cbd5e1;
-  color: var(--ink-500);
+@media (min-width: 960px) {
+  .gcal-strip-pill .pill-name {
+    display: inline;
+  }
 }
 
-.tl-event strong { display: block; font-size: 0.76rem; line-height: 1.2; }
-.tl-event span { display: block; opacity: 0.85; font-size: 0.7rem; }
+.gcal-strip-pill.is-muted {
+  opacity: 0.2;
+}
+
+.gcal-strip-empty {
+  width: 100%;
+  text-align: center;
+  font-size: 0.66rem;
+  font-weight: 600;
+  color: var(--ink-300);
+}
+
+.gcal-off-badge {
+  flex: 1 1 0;
+  min-width: 0;
+  background: #d93025;
+  color: #fff;
+  border-radius: 4px;
+  padding: 2px 4px;
+  font-size: 0.64rem;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Google Calendar Time Grid */
+.gcal-body {
+  display: grid;
+  position: relative;
+  background: var(--surface);
+}
+
+.gcal-hours-col {
+  background: #fbfdff;
+  position: relative;
+}
+
+.gcal-hour-label {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: 0 6px 0 2px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--ink-400);
+  transform: translateY(-7px);
+}
+
+.gcal-hour-label:first-child {
+  transform: translateY(2px);
+}
+
+.gcal-day-col {
+  position: relative;
+  border-left: 1px solid #e7eff6;
+  cursor: pointer;
+}
+
+.gcal-day-col.is-today-col {
+  background: rgba(26, 115, 232, 0.025);
+}
+
+.gcal-day-col.is-sunday-col {
+  background: #fafbfd;
+}
+
+.gcal-hour-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px solid #e7eff6;
+  pointer-events: none;
+}
+
+.gcal-half-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px dotted #f1f6fb;
+  pointer-events: none;
+}
+
+/* Live Current Time Red Line */
+.gcal-now-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: #ea4335;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.gcal-now-line::before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  top: -3.5px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ea4335;
+}
+
+/* Booking & Block Event Cards (Groomer-colored like Google Calendar) */
+.gcal-event {
+  position: absolute;
+  border-radius: 7px;
+  padding: 4px 6px;
+  color: #fff;
+  overflow: hidden;
+  cursor: pointer;
+  border: 1.5px solid rgba(255, 255, 255, 0.65);
+  box-shadow: 0 2px 6px rgba(15, 42, 66, 0.14);
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.18);
+  transition: transform 0.12s ease, box-shadow 0.12s ease, filter 0.12s ease;
+}
+
+.gcal-event:hover {
+  z-index: 7;
+  filter: brightness(1.04);
+  box-shadow: 0 6px 18px rgba(15, 42, 66, 0.24);
+}
+
+.gcal-event.is-completed {
+  opacity: 0.78;
+}
+
+.gcal-event.is-pending {
+  box-shadow: inset 3px 0 0 #fff, 0 2px 6px rgba(15, 42, 66, 0.16);
+}
+
+.gcal-event.is-in_progress {
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.9), 0 4px 12px rgba(15, 42, 66, 0.24);
+}
+
+.gcal-event.is-muted {
+  opacity: 0.18;
+}
+
+.gcal-ev-title {
+  font-size: 0.77rem;
+  font-weight: 800;
+  line-height: 1.18;
+  word-break: break-word;
+}
+
+.gcal-ev-meta {
+  font-size: 0.69rem;
+  font-weight: 600;
+  line-height: 1.2;
+  opacity: 0.94;
+  word-break: break-word;
+}
+
+.gcal-ev-sub {
+  font-size: 0.66rem;
+  font-weight: 700;
+  opacity: 0.9;
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.gcal-ev-badge {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.25);
+  font-size: 0.62rem;
+  font-weight: 800;
+}
+
+/* Week mode compact event card (fits cleanly inside 7 columns even on 390px phone) */
+.gcal-shell.is-week .gcal-event {
+  border-radius: 5px;
+  padding: 2px 3px;
+  border-width: 1px;
+}
+
+.gcal-shell.is-week .gcal-ev-title {
+  font-size: 0.63rem;
+  line-height: 1.12;
+}
+
+.gcal-shell.is-week .gcal-ev-meta {
+  font-size: 0.58rem;
+  line-height: 1.12;
+}
+
+@media (min-width: 900px) {
+  .gcal-shell.is-week .gcal-event {
+    border-radius: 6px;
+    padding: 3px 5px;
+  }
+  .gcal-shell.is-week .gcal-ev-title {
+    font-size: 0.72rem;
+  }
+  .gcal-shell.is-week .gcal-ev-meta {
+    font-size: 0.64rem;
+  }
+}
+
+/* Break / Time Block Event */
+.gcal-event.is-block {
+  background: repeating-linear-gradient(
+    -45deg,
+    #039be5,
+    #039be5 7px,
+    #0288d1 7px,
+    #0288d1 14px
+  ) !important;
+  color: #fff;
+}
+
+/* Mobile Floating "+" Button like Google Calendar */
+.gcal-fab {
+  position: fixed;
+  right: 16px;
+  bottom: calc(78px + env(safe-area-inset-bottom));
+  z-index: 75;
+  width: 54px;
+  height: 54px;
+  border-radius: 16px;
+  background: #d3e3fd;
+  color: #041e49;
+  font-size: 1.75rem;
+  font-weight: 600;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 6px 18px rgba(17, 74, 112, 0.24);
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.gcal-fab:active {
+  transform: scale(0.95);
+}
+
+@media (min-width: 900px) {
+  .gcal-fab {
+    display: none;
+  }
+}
+
+/* Groomer Color Swatch Picker (in Groomers tab) */
+.color-swatches {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.color-swatch {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.color-swatch:hover {
+  transform: scale(1.12);
+}
+
+.color-swatch.active {
+  border-color: var(--ink-900);
+  transform: scale(1.14);
+  box-shadow: 0 0 0 2px #fff inset;
+}
 
 /* Schedule Matrix Table */
 .sched-days-list {

@@ -155,7 +155,26 @@ function initDb() {
   `);
 
   seedIfEmpty(db);
+  migrateDistinctGroomerColors(db);
   return db;
+}
+
+function migrateDistinctGroomerColors(db) {
+  // Upgrade legacy all-blue seed defaults on existing production DBs without overriding custom admin choices
+  const legacyToDistinct = [
+    ['marina', '#1C9AD6', '#0F9D58'],
+    ['viktoria', '#2BB3C0', '#F4511E'],
+    ['kateryna', '#4B8DF8', '#3F51B5'],
+    ['alina', '#3DB4E5', '#E09F00'],
+    ['sofia', '#0E8BC9', '#8E24AA'],
+    ['daryna', '#5BA4CF', '#546E7A'],
+  ];
+  const stmt = db.prepare(
+    'UPDATE groomers SET avatar_color = ? WHERE slug = ? AND upper(avatar_color) = upper(?)'
+  );
+  for (const [slug, oldColor, newColor] of legacyToDistinct) {
+    stmt.run(newColor, slug, oldColor);
+  }
 }
 
 function seedIfEmpty(db) {
@@ -220,7 +239,7 @@ function seedIfEmpty(db) {
       0,
       1,
       s1,
-      '#1C9AD6',
+      '#0F9D58',
       '@semenovaa.m',
       1
     ).lastInsertRowid;
@@ -235,7 +254,7 @@ function seedIfEmpty(db) {
       1,
       1,
       s1,
-      '#2BB3C0',
+      '#F4511E',
       '@bimchik.ua',
       2
     ).lastInsertRowid;
@@ -250,7 +269,7 @@ function seedIfEmpty(db) {
       0,
       1,
       s1,
-      '#4B8DF8',
+      '#3F51B5',
       '@bimchik.ua',
       3
     ).lastInsertRowid;
@@ -265,7 +284,7 @@ function seedIfEmpty(db) {
       0,
       1,
       s1,
-      '#3DB4E5',
+      '#E09F00',
       '@bimchik.ua',
       4
     ).lastInsertRowid;
@@ -280,7 +299,7 @@ function seedIfEmpty(db) {
       1,
       1,
       s2,
-      '#0E8BC9',
+      '#8E24AA',
       '@bimchik.ua',
       5
     ).lastInsertRowid;
@@ -295,7 +314,7 @@ function seedIfEmpty(db) {
       1,
       1,
       s2,
-      '#5BA4CF',
+      '#546E7A',
       '@bimchik.ua',
       6
     ).lastInsertRowid;

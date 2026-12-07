@@ -4,6 +4,7 @@ const { requireRole, hashPassword } = require('../auth');
 const {
   getKyivNow,
   addDays,
+  getDayOfWeek,
   minutesToTime,
   timeToMinutes,
   getGroomerShiftForDate,
@@ -52,7 +53,7 @@ function createAdminRouter(db) {
 
     const blockParams = [dateStr];
     let blockSql = `
-      SELECT tb.*, g.name AS groomer_name, s.short_name AS salon_short_name
+      SELECT tb.*, g.name AS groomer_name, g.avatar_color AS groomer_color, s.short_name AS salon_short_name
       FROM time_blocks tb
       JOIN groomers g ON g.id = tb.groomer_id
       JOIN salons s ON s.id = tb.salon_id
@@ -123,6 +124,158 @@ function createAdminRouter(db) {
         completed: completedCount,
         expectedRevenue,
         workingGroomers: timelineGroomers.length,
+        perSalon,
+      },
+    });
+  });
+
+  // Google-Calendar-style range endpoint (Day = 1 day, Week = 7 days)
+  router.get('/calendar', (req, res) => {
+    const kyivNow = getKyivNow();
+    const today = kyivNow.date;
+    const startDate = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.startDate || ''))
+      ? String(req.query.startDate)
+      : today;
+    const daysCount = Math.max(1, Math.min(14, Number(req.query.days) || 1));
+    const endDate = addDays(startDate, daysCount - 1);
+    const salonFilter = req.query.salonId && req.query.salonId !== 'all' ? Number(req.query.salonId) : null;
+
+    const salons = db.prepare('SELECT * FROM salons ORDER BY id ASC').all();
+    const groomers = db
+      .prepare('SELECT * FROM groomers WHERE active = 1 ORDER BY sort_order ASC, id ASC')
+      .all();
+
+    const bookingParams = [startDate, endDate];
+    let bookingSql = `
+      SELECT b.*, s.short_name AS salon_short_name, s.address AS salon_address,
+             g.name AS groomer_name, g.tier AS groomer_tier, g.avatar_color AS groomer_color
+      FROM bookings b
+      JOIN salons s ON s.id = b.salon_id
+      JOIN groomers g ON g.id = b.groomer_id
+      WHERE b.date >= ? AND b.date <= ?
+    `;
+    if (salonFilter) {
+      bookingSql += ' AND b.salon_id = ?';
+      bookingParams.push(salonFilter);
+    }
+    bookingSql += ' ORDER BY b.date ASC, b.start_min ASC, b.id ASC';
+
+    const allBookings = db
+      .prepare(bookingSql)
+      .all(...bookingParams)
+      .map((b) => ({
+        ...b,
+        start_time: minutesToTime(b.start_min),
+        end_time: minutesToTime(b.end_min),
+        addons: JSON.parse(b.addons_json || '[]'),
+      }));
+
+    const blockParams = [startDate, endDate];
+    let blockSql = `
+      SELECT tb.*, g.name AS groomer_name, g.avatar_color AS groomer_color, s.short_name AS salon_short_name
+      FROM time_blocks tb
+      JOIN groomers g ON g.id = tb.groomer_id
+      JOIN salons s ON s.id = tb.salon_id
+      WHERE tb.date >= ? AND tb.date <= ?
+    `;
+    if (salonFilter) {
+      blockSql += ' AND tb.salon_id = ?';
+      blockParams.push(salonFilter);
+    }
+    blockSql += ' ORDER BY tb.date ASC, tb.start_min ASC';
+
+    const allBlocks = db
+      .prepare(blockSql)
+      .all(...blockParams)
+      .map((bl) => ({
+        ...bl,
+        start_time: minutesToTime(bl.start_min),
+        end_time: minutesToTime(bl.end_min),
+      }));
+
+    const offOverridesRows = db
+      .prepare(
+        `SELECT so.groomer_id, so.date, so.reason, g.name, g.avatar_color
+         FROM schedule_overrides so
+         JOIN groomers g ON g.id = so.groomer_id
+         WHERE so.date >= ? AND so.date <= ? AND so.is_working = 0 AND g.active = 1
+         ORDER BY g.sort_order ASC`
+      )
+      .all(startDate, endDate);
+
+    const days = [];
+    const workingGroomerSet = new Set();
+
+    for (let i = 0; i < daysCount; i++) {
+      const dateStr = addDays(startDate, i);
+      const salonShifts = {};
+      for (const s of salons) salonShifts[s.id] = [];
+
+      for (const g of groomers) {
+        const shift = getGroomerShiftForDate(db, g.id, dateStr);
+        if (shift) {
+          if (!salonShifts[shift.salon_id]) salonShifts[shift.salon_id] = [];
+          salonShifts[shift.salon_id].push({
+            groomer_id: g.id,
+            name: g.name,
+            avatar_color: g.avatar_color,
+            tier: g.tier,
+            start_min: shift.start_min,
+            end_min: shift.end_min,
+            start_time: minutesToTime(shift.start_min),
+            end_time: minutesToTime(shift.end_min),
+            source: shift.source,
+          });
+          if (!salonFilter || Number(shift.salon_id) === salonFilter) {
+            workingGroomerSet.add(g.id);
+          }
+        }
+      }
+
+      days.push({
+        date: dateStr,
+        dayOfWeek: getDayOfWeek(dateStr),
+        isToday: dateStr === today,
+        salonShifts,
+        offOverrides: offOverridesRows.filter((o) => o.date === dateStr),
+        bookings: allBookings.filter((b) => b.date === dateStr && b.status !== 'cancelled'),
+        allBookings: allBookings.filter((b) => b.date === dateStr),
+        blocks: allBlocks.filter((bl) => bl.date === dateStr),
+      });
+    }
+
+    const activeBookings = allBookings.filter((b) => !['cancelled', 'no_show'].includes(b.status));
+    const pendingCount = allBookings.filter((b) => b.status === 'pending').length;
+    const completedCount = allBookings.filter((b) => b.status === 'completed').length;
+    const expectedRevenue = activeBookings.reduce((sum, b) => sum + (b.total_price || 0), 0);
+
+    const perSalon = salons.map((s) => {
+      const row = db
+        .prepare(
+          `SELECT COUNT(*) AS cnt, COALESCE(SUM(total_price), 0) AS rev
+           FROM bookings
+           WHERE date >= ? AND date <= ? AND salon_id = ? AND status NOT IN ('cancelled', 'no_show')`
+        )
+        .get(startDate, endDate, s.id);
+      return { id: s.id, short_name: s.short_name, count: row.cnt, revenue: row.rev };
+    });
+
+    res.json({
+      startDate,
+      endDate,
+      daysCount,
+      today,
+      kyivMinutes: kyivNow.minutes,
+      salons,
+      groomers,
+      days,
+      bookings: allBookings,
+      kpi: {
+        totalActive: activeBookings.length,
+        pending: pendingCount,
+        completed: completedCount,
+        expectedRevenue,
+        workingGroomers: workingGroomerSet.size,
         perSalon,
       },
     });
@@ -392,6 +545,10 @@ function createAdminRouter(db) {
 
     db.exec('BEGIN IMMEDIATE');
     try {
+      const validColor = /^#[0-9a-fA-F]{6}$/.test(String(b.avatarColor || ''))
+        ? String(b.avatarColor)
+        : '#039BE5';
+
       const gInfo = db
         .prepare(
           `INSERT INTO groomers (slug, name, tier, role_title, bio, specialties, handles_cats, primary_salon_id, avatar_color, sort_order)
@@ -406,7 +563,7 @@ function createAdminRouter(db) {
           String(b.specialties || ''),
           b.handlesCats ? 1 : 0,
           primarySalonId,
-          b.avatarColor || '#28A9E0'
+          validColor
         );
       const gid = gInfo.lastInsertRowid;
 
@@ -439,11 +596,15 @@ function createAdminRouter(db) {
     const g = db.prepare('SELECT * FROM groomers WHERE id = ?').get(id);
     if (!g) return res.status(404).json({ error: 'Майстра не знайдено' });
     const b = req.body || {};
+    const nextColor =
+      b.avatar_color !== undefined && /^#[0-9a-fA-F]{6}$/.test(String(b.avatar_color))
+        ? String(b.avatar_color)
+        : g.avatar_color;
 
     db.prepare(
       `UPDATE groomers
        SET name = ?, tier = ?, role_title = ?, bio = ?, specialties = ?,
-           handles_cats = ?, primary_salon_id = ?, active = ?
+           handles_cats = ?, primary_salon_id = ?, avatar_color = ?, active = ?
        WHERE id = ?`
     ).run(
       b.name !== undefined ? String(b.name).trim() : g.name,
@@ -453,10 +614,11 @@ function createAdminRouter(db) {
       b.specialties !== undefined ? String(b.specialties) : g.specialties,
       b.handles_cats !== undefined ? (b.handles_cats ? 1 : 0) : g.handles_cats,
       b.primary_salon_id ? Number(b.primary_salon_id) : g.primary_salon_id,
+      nextColor,
       b.active !== undefined ? (b.active ? 1 : 0) : g.active,
       id
     );
-    res.json({ ok: true });
+    res.json({ ok: true, avatar_color: nextColor });
   });
 
   router.put('/groomers/:id/schedule', (req, res) => {

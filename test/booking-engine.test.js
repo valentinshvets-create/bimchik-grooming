@@ -251,4 +251,39 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
     assert.equal(wireQuote.totalPrice, 1600);
     assert.equal(wireQuote.durationMin, 150);
   });
+
+  it('serves Google-Calendar Day & Week ranges with 2-salon strips and distinct groomer colors', async () => {
+    const aLogin = await req('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'admin', password: 'bimchik2026' },
+    });
+    assert.equal(aLogin.status, 200);
+    const aCookie = aLogin.setCookie[0].split(';')[0];
+
+    const monday = nextWeekday(1);
+    const weekRes = await req(`/api/admin/calendar?startDate=${monday}&days=7`, { cookie: aCookie });
+    assert.equal(weekRes.status, 200);
+    assert.equal(weekRes.json.days.length, 7);
+    assert.equal(weekRes.json.salons.length, 2);
+
+    // Every seeded groomer has a distinct color
+    const colors = new Set(weekRes.json.groomers.map((g) => g.avatar_color.toUpperCase()));
+    assert.equal(colors.size, weekRes.json.groomers.length);
+
+    // Both salon 1 and salon 2 have shift arrays on Monday
+    const monData = weekRes.json.days[0];
+    const [s1, s2] = weekRes.json.salons;
+    assert.ok(monData.salonShifts[s1.id].length >= 1, 'Salon 1 should have shifts on Monday');
+    assert.ok(monData.salonShifts[s2.id].length >= 1, 'Salon 2 should have shifts on Monday');
+
+    // Admin can customize a groomer's slot color
+    const gid = weekRes.json.groomers[0].id;
+    const patchRes = await req(`/api/admin/groomers/${gid}`, {
+      method: 'PATCH',
+      cookie: aCookie,
+      body: { avatar_color: '#D81B60' },
+    });
+    assert.equal(patchRes.status, 200);
+    assert.equal(patchRes.json.avatar_color, '#D81B60');
+  });
 });

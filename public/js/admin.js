@@ -14,20 +14,128 @@
     initials,
   } = window.Bimchik;
 
+  const MONTHS_NOM = [
+    'Січень', 'Лютий', 'Березень', 'Квітень', 'Травень', 'Червень',
+    'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень',
+  ];
+
+  const MONTHS_SHORT = [
+    'січ.', 'лют.', 'бер.', 'квіт.', 'трав.', 'черв.',
+    'лип.', 'серп.', 'вер.', 'жовт.', 'лист.', 'груд.',
+  ];
+
+  const GROOMER_PALETTE = [
+    '#0F9D58', // Смарагдовий
+    '#F4511E', // Коралово-помаранчевий
+    '#3F51B5', // Індиго
+    '#E09F00', // Золотий
+    '#8E24AA', // Фіолетовий
+    '#546E7A', // Графітовий
+    '#039BE5', // Блакитний
+    '#D81B60', // Малиновий
+    '#00897B', // Бірюзовий
+    '#795548', // Шоколадний
+  ];
+
   const state = {
     user: null,
     tab: 'bookings', // bookings | groomers | services | salons
-    viewMode: 'timeline', // timeline | list
+    viewMode: 'day', // day | week | list
     salonId: 'all',
+    highlightGroomerId: null,
     selectedDate: '',
     today: '',
+    calendar: null,
     overview: null,
     groomers: [],
     services: [],
     serviceCat: 'dog_complex',
     serviceSearch: '',
     analytics: null,
+    slideDir: null, // 'from-right' | 'from-left' | null
+    navigating: false,
   };
+
+  function parseUtcDate(dateStr) {
+    const [y, m, d] = dateStr.split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  }
+
+  function getMondayOfWeek(dateStr) {
+    const dt = parseUtcDate(dateStr);
+    const dow = dt.getUTCDay(); // 0=Sun..6=Sat
+    const shift = dow === 0 ? -6 : 1 - dow;
+    dt.setUTCDate(dt.getUTCDate() + shift);
+    return dt.toISOString().slice(0, 10);
+  }
+
+  function formatCalendarTitle(cal) {
+    const startDt = parseUtcDate(cal.startDate);
+    if (cal.daysCount <= 1) {
+      return `${MONTHS_NOM[startDt.getUTCMonth()]} ${startDt.getUTCFullYear()}`;
+    }
+    const endDt = parseUtcDate(cal.endDate);
+    const sDay = startDt.getUTCDate();
+    const eDay = endDt.getUTCDate();
+    if (startDt.getUTCMonth() === endDt.getUTCMonth()) {
+      return `${MONTHS_NOM[startDt.getUTCMonth()]} · ${sDay}–${eDay}`;
+    }
+    return `${sDay} ${MONTHS_SHORT[startDt.getUTCMonth()]} – ${eDay} ${MONTHS_SHORT[endDt.getUTCMonth()]}`;
+  }
+
+  function minutesToHHMM(mins) {
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  }
+
+  /**
+   * True Google Calendar interval-packing layout:
+   * overlapping events split horizontal width into equal side-by-side columns.
+   */
+  function layoutDayEvents(items) {
+    if (!items.length) return [];
+    const sorted = [...items].sort(
+      (a, b) => a.start_min - b.start_min || (b.end_min - b.start_min) - (a.end_min - a.start_min)
+    );
+
+    const clusters = [];
+    let cluster = [];
+    let clusterEnd = -1;
+
+    for (const item of sorted) {
+      if (!cluster.length || item.start_min < clusterEnd) {
+        cluster.push(item);
+        clusterEnd = Math.max(clusterEnd, item.end_min);
+      } else {
+        clusters.push(cluster);
+        cluster = [item];
+        clusterEnd = item.end_min;
+      }
+    }
+    if (cluster.length) clusters.push(cluster);
+
+    const positioned = [];
+    for (const group of clusters) {
+      const colEnds = [];
+      const assigned = [];
+      for (const item of group) {
+        let colIdx = colEnds.findIndex((endMin) => endMin <= item.start_min);
+        if (colIdx === -1) {
+          colIdx = colEnds.length;
+          colEnds.push(item.end_min);
+        } else {
+          colEnds[colIdx] = item.end_min;
+        }
+        assigned.push({ item, col: colIdx });
+      }
+      const totalCols = colEnds.length;
+      for (const entry of assigned) {
+        positioned.push({ ...entry.item, col: entry.col, totalCols });
+      }
+    }
+    return positioned;
+  }
 
   async function init() {
     document.getElementById('panel-brand').innerHTML = brandLogoHtml('Адмін-панель');
@@ -90,33 +198,61 @@
 
   async function loadAllForTab() {
     if (state.tab === 'bookings') {
-      await loadOverview();
+      await loadCalendar();
       if (!state.groomers.length) {
         const gRes = await api('/api/admin/groomers');
         state.groomers = gRes.groomers;
       }
     } else if (state.tab === 'groomers') {
-      if (!state.overview) await loadOverview();
+      if (!state.calendar) await loadCalendar();
       const gRes = await api('/api/admin/groomers');
       state.groomers = gRes.groomers;
     } else if (state.tab === 'services') {
       const sRes = await api('/api/admin/services');
       state.services = sRes.services;
     } else if (state.tab === 'salons') {
-      await loadOverview();
+      await loadCalendar();
       state.analytics = await api('/api/admin/analytics');
     }
     renderTab();
   }
 
-  async function loadOverview(dateStr = state.selectedDate) {
+  async function loadCalendar(dateStr = state.selectedDate) {
+    const baseDate = dateStr || state.selectedDate || state.today || '';
+    const isWeek = state.viewMode === 'week';
+    const startDate = isWeek && baseDate ? getMondayOfWeek(baseDate) : baseDate;
     const params = new URLSearchParams();
-    if (dateStr) params.set('date', dateStr);
+    if (startDate) params.set('startDate', startDate);
+    params.set('days', isWeek ? '7' : '1');
     if (state.salonId && state.salonId !== 'all') params.set('salonId', String(state.salonId));
-    const data = await api(`/api/admin/overview?${params}`);
-    state.overview = data;
+
+    const data = await api(`/api/admin/calendar?${params}`);
+    state.calendar = data;
     state.today = data.today;
-    state.selectedDate = data.date;
+    state.selectedDate = baseDate || data.today;
+    // Keep compatibility for tabs & modals reading state.overview.salons
+    state.overview = {
+      date: state.selectedDate,
+      today: data.today,
+      salons: data.salons,
+      bookings: data.bookings,
+      kpi: data.kpi,
+    };
+  }
+
+  async function stepCalendar(delta) {
+    if (state.navigating || !state.calendar) return;
+    state.navigating = true;
+    try {
+      const stepDays = state.viewMode === 'week' ? delta * 7 : delta;
+      const anchor = state.selectedDate || state.today;
+      state.selectedDate = addDays(anchor, stepDays);
+      state.slideDir = delta > 0 ? 'from-right' : 'from-left';
+      await loadCalendar(state.selectedDate);
+      renderTab();
+    } finally {
+      state.navigating = false;
+    }
   }
 
   function renderTab() {
@@ -127,35 +263,40 @@
     else if (state.tab === 'salons') renderSalonsTab(root);
   }
 
-  // --- TAB 1: BOOKINGS & LIVE SLOT TIMELINE ---
+  // --- TAB 1: GOOGLE-CALENDAR-STYLE DAY & WEEK BOARD ---
   function renderBookingsTab(root) {
-    const ov = state.overview;
-    if (!ov) return;
-    const stripDates = Array.from({ length: 7 }, (_, i) => addDays(ov.today, i));
+    const cal = state.calendar;
+    if (!cal) return;
+    const isWeek = state.viewMode === 'week';
 
     const salonSegment = `
       <div class="segment-group" id="admin-salon-seg">
         <button type="button" class="segment-btn ${state.salonId === 'all' ? 'active' : ''}" data-salon-filter="all">Усі 2 салони</button>
-        ${ov.salons
+        ${cal.salons
           .map(
-            (s) =>
-              `<button type="button" class="segment-btn ${String(state.salonId) === String(s.id) ? 'active' : ''}" data-salon-filter="${s.id}">${escapeHtml(s.short_name)}</button>`
+            (s, idx) =>
+              `<button type="button" class="segment-btn ${String(state.salonId) === String(s.id) ? 'active' : ''}" data-salon-filter="${s.id}">${idx + 1} · ${escapeHtml(s.short_name)}</button>`
           )
           .join('')}
       </div>`;
 
     const viewSegment = `
       <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-        <div class="segment-group">
-          <button type="button" class="segment-btn ${state.viewMode === 'timeline' ? 'active' : ''}" data-view-mode="timeline">Сітка слотів</button>
+        <div class="segment-group" id="admin-view-seg">
+          <button type="button" class="segment-btn ${state.viewMode === 'day' ? 'active' : ''}" data-view-mode="day">День</button>
+          <button type="button" class="segment-btn ${state.viewMode === 'week' ? 'active' : ''}" data-view-mode="week">Тиждень</button>
           <button type="button" class="segment-btn ${state.viewMode === 'list' ? 'active' : ''}" data-view-mode="list">Список</button>
         </div>
         <button type="button" class="btn btn-primary btn-sm" id="btn-new-booking">+ Новий запис</button>
       </div>`;
 
-    const perSalonText = ov.kpi.perSalon.map((p) => `${p.short_name.split(',')[0]}: ${p.count}`).join(' · ');
+    const perSalonText = cal.kpi.perSalon.map((p) => `${p.short_name.split(',')[0]}: ${p.count}`).join(' · ');
+    const periodLabel = isWeek
+      ? `${formatShortDate(cal.startDate).day}.${formatShortDate(cal.startDate).month}–${formatShortDate(cal.endDate).day}.${formatShortDate(cal.endDate).month}`
+      : formatDateHuman(state.selectedDate, cal.today);
 
-    const bodyHtml = state.viewMode === 'timeline' ? buildTimelineHtml(ov) : buildBookingListHtml(ov);
+    const bodyHtml =
+      state.viewMode === 'list' ? buildBookingListHtml(cal) : buildGoogleCalendarHtml(cal, isWeek);
 
     root.innerHTML = `
       <div class="segment-bar">
@@ -166,82 +307,112 @@
       <div class="kpi-grid">
         <div class="kpi-card">
           <small>Активних записів</small>
-          <strong class="tabular">${ov.kpi.totalActive}</strong>
+          <strong class="tabular">${cal.kpi.totalActive}</strong>
           <div class="kpi-sub">${escapeHtml(perSalonText)}</div>
         </div>
         <div class="kpi-card">
           <small>Очікують підтвердження</small>
-          <strong class="tabular" style="color:${ov.kpi.pending ? 'var(--amber-600)' : 'var(--ink-900)'};">${ov.kpi.pending}</strong>
+          <strong class="tabular" style="color:${cal.kpi.pending ? 'var(--amber-600)' : 'var(--ink-900)'};">${cal.kpi.pending}</strong>
           <div class="kpi-sub">Нові онлайн-заявки</div>
         </div>
         <div class="kpi-card">
           <small>Очікувана виручка</small>
-          <strong class="tabular">${formatMoney(ov.kpi.expectedRevenue)}</strong>
-          <div class="kpi-sub">Завершено: ${ov.kpi.completed}</div>
+          <strong class="tabular">${formatMoney(cal.kpi.expectedRevenue)}</strong>
+          <div class="kpi-sub">Завершено: ${cal.kpi.completed}</div>
         </div>
         <div class="kpi-card">
-          <small>На зміні майстрів</small>
-          <strong class="tabular">${ov.kpi.workingGroomers}</strong>
-          <div class="kpi-sub">${escapeHtml(formatDateHuman(ov.date, ov.today))}</div>
+          <small>${isWeek ? 'Майстрів за тиждень' : 'На зміні майстрів'}</small>
+          <strong class="tabular">${cal.kpi.workingGroomers}</strong>
+          <div class="kpi-sub">${escapeHtml(periodLabel)}</div>
         </div>
-      </div>
-
-      <div class="date-strip no-scrollbar">
-        ${stripDates
-          .map((dt) => {
-            const sd = formatShortDate(dt);
-            return `
-            <button type="button" class="date-chip ${dt === ov.date ? 'selected' : ''}" data-admin-date="${dt}">
-              <span class="dow">${dt === ov.today ? 'Сьог.' : sd.dow}</span>
-              <span class="daynum tabular">${sd.day}.${sd.month}</span>
-            </button>`;
-          })
-          .join('')}
-        <input type="date" id="admin-date-picker" class="input" style="width:auto; min-height:44px;" value="${ov.date}" />
       </div>
 
       ${bodyHtml}
+
+      <button type="button" class="gcal-fab" id="btn-fab-new" aria-label="Новий запис" title="Новий запис">+</button>
     `;
 
+    state.slideDir = null;
+
+    // Top controls
     root.querySelectorAll('[data-salon-filter]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         state.salonId = btn.dataset.salonFilter;
-        await loadOverview();
+        await loadCalendar();
         renderTab();
       });
     });
 
     root.querySelectorAll('[data-view-mode]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        state.viewMode = btn.dataset.viewMode;
-        renderTab();
-      });
-    });
-
-    root.querySelectorAll('[data-admin-date]').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        await loadOverview(btn.dataset.adminDate);
+        const nextMode = btn.dataset.viewMode;
+        if (nextMode === state.viewMode) return;
+        state.viewMode = nextMode;
+        await loadCalendar(state.selectedDate);
         renderTab();
       });
-    });
-
-    document.getElementById('admin-date-picker').addEventListener('change', async (e) => {
-      if (e.target.value) {
-        await loadOverview(e.target.value);
-        renderTab();
-      }
     });
 
     document.getElementById('btn-new-booking').addEventListener('click', () => openBookingModal(null));
+    const fabBtn = document.getElementById('btn-fab-new');
+    if (fabBtn) fabBtn.addEventListener('click', () => openBookingModal(null));
 
+    // Calendar toolbar controls
+    const prevBtn = document.getElementById('gcal-prev');
+    const nextBtn = document.getElementById('gcal-next');
+    const todayBtn = document.getElementById('gcal-today');
+    const dateInput = document.getElementById('admin-date-picker');
+
+    if (prevBtn) prevBtn.addEventListener('click', () => stepCalendar(-1));
+    if (nextBtn) nextBtn.addEventListener('click', () => stepCalendar(1));
+    if (todayBtn) {
+      todayBtn.addEventListener('click', async () => {
+        state.selectedDate = cal.today;
+        await loadCalendar(cal.today);
+        renderTab();
+      });
+    }
+    if (dateInput) {
+      dateInput.addEventListener('change', async (e) => {
+        if (e.target.value) {
+          state.selectedDate = e.target.value;
+          await loadCalendar(e.target.value);
+          renderTab();
+        }
+      });
+    }
+
+    // Groomer legend / salon strip highlight filter
+    root.querySelectorAll('[data-toggle-groomer]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const gid = Number(el.dataset.toggleGroomer);
+        state.highlightGroomerId = state.highlightGroomerId === gid ? null : gid;
+        renderTab();
+      });
+    });
+
+    // Clicking a day header in Week view switches straight to Day view for that date
+    root.querySelectorAll('[data-jump-day]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        state.selectedDate = btn.dataset.jumpDay;
+        state.viewMode = 'day';
+        await loadCalendar(state.selectedDate);
+        renderTab();
+      });
+    });
+
+    // Click booking card/slot -> edit modal
     root.querySelectorAll('[data-edit-booking]').forEach((el) => {
-      el.addEventListener('click', () => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
         const id = Number(el.dataset.editBooking);
-        const bk = ov.bookings.find((b) => b.id === id);
+        const bk = cal.bookings.find((b) => b.id === id);
         if (bk) openBookingModal(bk);
       });
     });
 
+    // Quick confirm in List view
     root.querySelectorAll('[data-quick-confirm]').forEach((btn) => {
       btn.addEventListener('click', async (e) => {
         e.stopPropagation();
@@ -250,102 +421,527 @@
           body: { status: 'confirmed' },
         });
         toast('Запис підтверджено', 'success');
-        await loadOverview();
+        await loadCalendar();
         renderTab();
       });
     });
 
+    // Click break block -> remove
     root.querySelectorAll('[data-remove-block]').forEach((el) => {
-      el.addEventListener('click', async () => {
+      el.addEventListener('click', async (e) => {
+        e.stopPropagation();
         if (!confirm('Видалити цю перерву з графіка?')) return;
         await api(`/api/admin/blocks/${el.dataset.removeBlock}`, { method: 'DELETE' });
         toast('Перерву видалено', 'success');
-        await loadOverview();
+        await loadCalendar();
         renderTab();
       });
     });
+
+    // Swipe & empty-slot tap binding on calendar viewport
+    const swipeViewport = document.getElementById('gcal-swipe-viewport');
+    const swipeContent = document.getElementById('gcal-swipe-content');
+    if (swipeViewport && swipeContent) {
+      bindCalendarSwipe(swipeViewport, swipeContent);
+    }
   }
 
-  function buildTimelineHtml(ov) {
-    const groomers = ov.timelineGroomers || [];
-    if (!groomers.length) {
-      return `<div class="empty-state"><h4>На цю дату немає активних змін</h4><p>Неділя — вихідний у салонах, або всі майстри мають вихідний.</p></div>`;
+  function buildGoogleCalendarHtml(cal, isWeek) {
+    const days = cal.days || [];
+    const salons = cal.salons || [];
+    const todayNum = parseUtcDate(cal.today).getUTCDate();
+    const hlGid = state.highlightGroomerId;
+
+    // Determine vertical hour range (default 09:00..19:00, auto-expands if bookings exist earlier/later)
+    let startHour = 9;
+    let endHour = 19;
+    for (const d of days) {
+      for (const b of d.bookings) {
+        startHour = Math.min(startHour, Math.floor(b.start_min / 60));
+        endHour = Math.max(endHour, Math.ceil(b.end_min / 60));
+      }
     }
+    const pxPerHour = isWeek ? 54 : 66;
+    const totalHeight = (endHour - startHour) * pxPerHour;
+    const gutterWidth = isWeek ? '44px' : '54px';
+    const colTemplate = `${gutterWidth} repeat(${days.length}, minmax(0, 1fr))`;
 
-    const START_HOUR = 10;
-    const END_HOUR = 18;
-    const PX_PER_HOUR = 54;
-    const totalHeight = (END_HOUR - START_HOUR) * PX_PER_HOUR;
-    const colTemplate = `66px repeat(${groomers.length}, minmax(165px, 1fr))`;
-
-    const hoursCells = [];
-    for (let h = START_HOUR; h < END_HOUR; h++) {
-      hoursCells.push(`<div class="tl-hour-cell tabular">${String(h).padStart(2, '0')}:00</div>`);
-    }
-
-    const lanesHtml = groomers
+    // Legend chips (each master with their distinct slot color)
+    const legendHtml = (cal.groomers || [])
       .map((g) => {
-        const evHtml = [];
-
-        for (const bl of g.blocks) {
-          const top = ((bl.start_min - START_HOUR * 60) / 60) * PX_PER_HOUR;
-          const height = Math.max(26, ((bl.end_min - bl.start_min) / 60) * PX_PER_HOUR);
-          evHtml.push(`
-            <div class="tl-event block-item" style="top:${top}px; height:${height}px;" data-remove-block="${bl.id}" title="Натисніть, щоб видалити перерву">
-              <strong>⏸ ${escapeHtml(bl.reason)}</strong>
-              <span class="tabular">${bl.start_time}–${bl.end_time}</span>
-            </div>`);
-        }
-
-        for (const bk of g.bookings) {
-          const top = ((bk.start_min - START_HOUR * 60) / 60) * PX_PER_HOUR;
-          const height = Math.max(40, ((bk.end_min - bk.start_min) / 60) * PX_PER_HOUR);
-          evHtml.push(`
-            <div class="tl-event booking-${bk.status}" style="top:${top}px; height:${height}px;" data-edit-booking="${bk.id}">
-              <strong>${bk.start_time} · ${escapeHtml(bk.pet_name || bk.breed_name)}</strong>
-              <span>${escapeHtml(bk.breed_name)} · ${escapeHtml(bk.client_name)}</span>
-              <span class="tabular">${escapeHtml(bk.price_display)}</span>
-            </div>`);
-        }
-
-        return `<div class="tl-lane" style="height:${totalHeight}px;">${evHtml.join('')}</div>`;
+        const active = hlGid === g.id;
+        const firstName = g.name.split(' ')[0];
+        return `
+          <button type="button" class="gcal-legend-chip ${active ? 'active' : ''}" data-toggle-groomer="${g.id}"
+                  style="${active ? `background:${escapeHtml(g.avatar_color)};` : ''}" title="Фільтр по майстру: ${escapeHtml(g.name)}">
+            <span class="gcal-legend-dot" style="background:${escapeHtml(g.avatar_color)};"></span>
+            <span>${escapeHtml(firstName)}</span>
+          </button>`;
       })
       .join('');
 
-    return `
-      <div class="timeline-scroll">
-        <div class="timeline-grid">
-          <div class="tl-header" style="grid-template-columns:${colTemplate};">
-            <div class="tl-corner">Час</div>
-            ${groomers
-              .map(
-                (g) => `
-              <div class="tl-groomer-col-head">
-                <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${escapeHtml(g.avatar_color)};margin-right:5px;"></span>
-                ${escapeHtml(g.name)}
-                <small>📍 ${escapeHtml(g.shift.salon_short_name)} · ${g.shift.start_time}–${g.shift.end_time}</small>
-              </div>`
-              )
-              .join('')}
+    // Day / Week header row
+    let daysHeadHtml = '';
+    if (isWeek) {
+      daysHeadHtml = `
+        <div class="gcal-days-head" style="grid-template-columns:${colTemplate};">
+          <div class="gcal-gutter-head">Час</div>
+          ${days
+            .map((d) => {
+              const sd = formatShortDate(d.date);
+              const cls = [
+                'gcal-day-head-btn',
+                d.isToday ? 'is-today' : '',
+                d.date === state.selectedDate ? 'is-selected' : '',
+              ]
+                .filter(Boolean)
+                .join(' ');
+              return `
+                <button type="button" class="${cls}" data-jump-day="${d.date}" title="Відкрити день ${escapeHtml(formatDateHuman(d.date, cal.today))}">
+                  <span class="gcal-dow">${sd.dow}</span>
+                  <span class="gcal-dnum tabular">${sd.day}</span>
+                </button>`;
+            })
+            .join('')}
+        </div>`;
+    } else {
+      const d = days[0];
+      const sd = formatShortDate(d.date);
+      daysHeadHtml = `
+        <div class="gcal-days-head" style="grid-template-columns:${colTemplate};">
+          <div class="gcal-gutter-head">Час</div>
+          <div class="gcal-day-head-single">
+            <div class="gcal-day-head-single-left">
+              <div class="gcal-day-pill-badge ${d.isToday ? 'is-today' : ''}">
+                <span>${sd.dow}</span>
+                <strong class="tabular">${sd.day}</strong>
+              </div>
+              <div>
+                <strong style="display:block; font-size:0.94rem; color:var(--ink-900);">${escapeHtml(formatDateHuman(d.date, cal.today))}</strong>
+                <span style="font-size:0.74rem; color:var(--ink-500);">${d.bookings.length} записів · ${d.blocks.length} перерв</span>
+              </div>
+            </div>
+            <span class="gcal-swipe-hint">← свайп →</span>
           </div>
-          <div class="tl-body" style="grid-template-columns:${colTemplate};">
-            <div class="tl-hours-col">${hoursCells.join('')}</div>
-            ${lanesHtml}
+        </div>`;
+    }
+
+    // Two Colored Salon Schedule Strips at the top of the calendar (Salon 1 & Salon 2)
+    const salonStripsHtml = salons
+      .slice(0, 2)
+      .map((salon, idx) => {
+        const salonNum = idx + 1;
+        const shortWord = salon.short_name.split(',')[0].slice(0, 5);
+        const isDimmed = state.salonId !== 'all' && String(state.salonId) !== String(salon.id);
+
+        const cellsHtml = days
+          .map((d) => {
+            const shifts = d.salonShifts?.[salon.id] || [];
+            if (!shifts.length) {
+              return `<div class="gcal-strip-cell"><span class="gcal-strip-empty">—</span></div>`;
+            }
+
+            if (isWeek) {
+              return `
+                <div class="gcal-strip-cell">
+                  ${shifts
+                    .map((sh) => {
+                      const muted = hlGid && hlGid !== sh.groomer_id;
+                      const fname = sh.name.split(' ')[0];
+                      return `
+                        <button type="button" class="gcal-strip-pill ${muted ? 'is-muted' : ''}" data-toggle-groomer="${sh.groomer_id}"
+                                style="background:${escapeHtml(sh.avatar_color)};"
+                                title="Салон ${salonNum} (${escapeHtml(salon.short_name)}) · ${escapeHtml(sh.name)} (${sh.start_time}–${sh.end_time})">
+                          <span>${salonNum}</span><span class="pill-name">${escapeHtml(fname.slice(0, 3))}</span>
+                        </button>`;
+                    })
+                    .join('')}
+                </div>`;
+            }
+
+            // Day view: full horizontal colored bar per working groomer in this salon
+            return `
+              <div class="gcal-strip-cell" style="gap:4px; padding:4px 6px;">
+                ${shifts
+                  .map((sh) => {
+                    const muted = hlGid && hlGid !== sh.groomer_id;
+                    const fname = sh.name.split(' ')[0];
+                    return `
+                      <button type="button" class="gcal-strip-seg ${muted ? 'is-muted' : ''}" data-toggle-groomer="${sh.groomer_id}"
+                              style="background:${escapeHtml(sh.avatar_color)};"
+                              title="Салон ${salonNum} (${escapeHtml(salon.short_name)}) · ${escapeHtml(sh.name)} (${sh.start_time}–${sh.end_time})">
+                        <span>${escapeHtml(fname)}</span>
+                        <span class="seg-hours">${sh.start_time.slice(0, 2)}–${sh.end_time.slice(0, 2)}</span>
+                      </button>`;
+                  })
+                  .join('')}
+              </div>`;
+          })
+          .join('');
+
+        return `
+          <div class="gcal-strip-row ${isDimmed ? 'is-dimmed' : ''}" style="grid-template-columns:${colTemplate};"
+               title="Графік грумерів · Салон ${salonNum} (${escapeHtml(salon.short_name)})">
+            <div class="gcal-strip-label">
+              <span class="gcal-salon-num ${salonNum === 2 ? 's2' : ''}">С${salonNum}</span>
+            </div>
+            ${cellsHtml}
+          </div>`;
+      })
+      .join('');
+
+    // Optional Day-Off Override strip (only if any visible day has explicit day-offs, like "Оля выход")
+    const hasOffOverrides = days.some((d) => d.offOverrides && d.offOverrides.length > 0);
+    const offStripHtml = hasOffOverrides
+      ? `
+        <div class="gcal-strip-row" style="grid-template-columns:${colTemplate};">
+          <div class="gcal-strip-label" style="color:#d93025;">Вих.</div>
+          ${days
+            .map((d) => {
+              const offs = d.offOverrides || [];
+              if (!offs.length) return `<div class="gcal-strip-cell"></div>`;
+              return `
+                <div class="gcal-strip-cell">
+                  ${offs
+                    .map(
+                      (o) =>
+                        `<span class="gcal-off-badge" title="${escapeHtml(o.name)}: ${escapeHtml(o.reason || 'Вихідний')}">${escapeHtml(o.name.split(' ')[0])} вих.</span>`
+                    )
+                    .join('')}
+                </div>`;
+            })
+            .join('')}
+        </div>`
+      : '';
+
+    // Left time labels column
+    const hoursLabels = [];
+    for (let h = startHour; h < endHour; h++) {
+      hoursLabels.push(
+        `<div class="gcal-hour-label tabular" style="height:${pxPerHour}px;">${String(h).padStart(2, '0')}:00</div>`
+      );
+    }
+
+    // Horizontal hour + half-hour guide lines inside each day column
+    let gridLinesHtml = '';
+    for (let h = startHour; h < endHour; h++) {
+      const y = (h - startHour) * pxPerHour;
+      gridLinesHtml += `<div class="gcal-hour-line" style="top:${y}px;"></div>`;
+      gridLinesHtml += `<div class="gcal-half-line" style="top:${y + pxPerHour / 2}px;"></div>`;
+    }
+
+    // Salon index map (1 or 2)
+    const salonIdxMap = new Map(salons.map((s, idx) => [s.id, idx + 1]));
+
+    // Day columns with packed overlapping events
+    const dayColsHtml = days
+      .map((d) => {
+        const combined = [
+          ...d.bookings.map((bk) => ({ kind: 'booking', ...bk })),
+          ...d.blocks.map((bl) => ({ kind: 'block', ...bl })),
+        ];
+        const laidOut = layoutDayEvents(combined);
+
+        const eventsHtml = laidOut
+          .map((ev) => {
+            const top = Math.max(0, ((ev.start_min - startHour * 60) / 60) * pxPerHour);
+            const rawHeight = ((ev.end_min - ev.start_min) / 60) * pxPerHour;
+            const height = Math.max(isWeek ? 24 : 36, rawHeight - 2);
+            const colWidthPct = 100 / ev.totalCols;
+            const leftPct = ev.col * colWidthPct;
+            const muted = hlGid && hlGid !== ev.groomer_id;
+
+            if (ev.kind === 'block') {
+              return `
+                <div class="gcal-event is-block ${muted ? 'is-muted' : ''}"
+                     style="top:${top}px; height:${height}px; left:calc(${leftPct}% + 1px); width:calc(${colWidthPct}% - 2px);"
+                     data-remove-block="${ev.id}"
+                     title="${escapeHtml(ev.reason)} · ${escapeHtml(ev.groomer_name)} (${ev.start_time}–${ev.end_time}) — натисніть, щоб видалити">
+                  <div class="gcal-ev-title">${escapeHtml(ev.reason)}</div>
+                  ${!isWeek ? `<div class="gcal-ev-meta">${escapeHtml(ev.groomer_name.split(' ')[0])} · ${ev.start_time}–${ev.end_time}</div>` : ''}
+                </div>`;
+            }
+
+            const bg = ev.groomer_color || '#1fa2df';
+            const salonNum = salonIdxMap.get(ev.salon_id) || 1;
+            const addonsShort = ev.addons?.length ? ` + ${ev.addons.map((a) => a.title.split(' ')[0]).join(', ')}` : '';
+            const petLine = ev.pet_name ? `${ev.breed_name} · ${ev.pet_name}` : ev.breed_name;
+            const statusFlag =
+              ev.status === 'pending'
+                ? '<span class="gcal-ev-badge">Очікує</span>'
+                : ev.status === 'completed'
+                ? '<span class="gcal-ev-badge">✓</span>'
+                : ev.status === 'in_progress'
+                ? '<span class="gcal-ev-badge">▶</span>'
+                : '';
+
+            const tooltip = `${ev.start_time}–${ev.end_time} · ${petLine} · ${ev.client_name} (${ev.client_phone}) · ${ev.price_display}${addonsShort} · ${ev.groomer_name} (Салон ${salonNum})`;
+
+            if (isWeek) {
+              return `
+                <div class="gcal-event is-${ev.status} ${muted ? 'is-muted' : ''}"
+                     style="top:${top}px; height:${height}px; left:calc(${leftPct}% + 1px); width:calc(${colWidthPct}% - 2px); background:${escapeHtml(bg)};"
+                     data-edit-booking="${ev.id}" title="${escapeHtml(tooltip)}">
+                  <div class="gcal-ev-title">${escapeHtml(ev.pet_name || ev.breed_name)}</div>
+                  <div class="gcal-ev-meta">${escapeHtml(ev.breed_name)}</div>
+                  ${height >= 58 ? `<div class="gcal-ev-meta tabular">${escapeHtml(ev.price_display)}</div>` : ''}
+                </div>`;
+            }
+
+            return `
+              <div class="gcal-event is-${ev.status} ${muted ? 'is-muted' : ''}"
+                   style="top:${top}px; height:${height}px; left:calc(${leftPct}% + 2px); width:calc(${colWidthPct}% - 4px); background:${escapeHtml(bg)};"
+                   data-edit-booking="${ev.id}" title="${escapeHtml(tooltip)}">
+                <div class="gcal-ev-title">${escapeHtml(petLine)}</div>
+                <div class="gcal-ev-meta">${escapeHtml(ev.client_name)} · ${escapeHtml(ev.client_phone)}</div>
+                <div class="gcal-ev-meta tabular">${escapeHtml(ev.price_display)}${escapeHtml(addonsShort)}</div>
+                ${
+                  height >= 72
+                    ? `<div class="gcal-ev-sub">
+                        <span>С${salonNum} · ${escapeHtml(ev.groomer_name.split(' ')[0])}</span>
+                        ${statusFlag}
+                      </div>`
+                    : ''
+                }
+              </div>`;
+          })
+          .join('');
+
+        // Live current time red indicator line on today's column
+        let nowLineHtml = '';
+        if (d.isToday && cal.kyivMinutes >= startHour * 60 && cal.kyivMinutes <= endHour * 60) {
+          const nowTop = ((cal.kyivMinutes - startHour * 60) / 60) * pxPerHour;
+          nowLineHtml = `<div class="gcal-now-line" style="top:${nowTop}px;"></div>`;
+        }
+
+        const colCls = [
+          'gcal-day-col',
+          d.isToday ? 'is-today-col' : '',
+          d.dayOfWeek === 0 ? 'is-sunday-col' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+
+        return `
+          <div class="${colCls}" data-day-col="${d.date}" data-start-hour="${startHour}" data-px-hour="${pxPerHour}" style="height:${totalHeight}px;">
+            ${gridLinesHtml}
+            ${nowLineHtml}
+            ${eventsHtml}
+          </div>`;
+      })
+      .join('');
+
+    const slideClass = state.slideDir ? `slide-${state.slideDir}` : '';
+
+    return `
+      <div class="gcal-shell ${isWeek ? 'is-week' : 'is-day'}">
+        <div class="gcal-toolbar">
+          <div class="gcal-toolbar-left">
+            <div class="gcal-nav-arrows">
+              <button type="button" class="gcal-icon-btn" id="gcal-prev" aria-label="Попередній ${isWeek ? 'тиждень' : 'день'}" title="Назад">‹</button>
+              <button type="button" class="gcal-icon-btn" id="gcal-next" aria-label="Наступний ${isWeek ? 'тиждень' : 'день'}" title="Вперед">›</button>
+            </div>
+            <h2 class="gcal-month-title">${escapeHtml(formatCalendarTitle(cal))}</h2>
+          </div>
+
+          <div class="gcal-toolbar-right">
+            <button type="button" class="gcal-today-btn" id="gcal-today" title="Перейти на сьогодні">
+              <span class="gcal-today-cal-box tabular">${todayNum}</span>
+              <span>Сьогодні</span>
+            </button>
+            <input type="date" id="admin-date-picker" class="input gcal-date-input" value="${state.selectedDate}" aria-label="Обрати дату" />
+          </div>
+        </div>
+
+        <div class="gcal-legend" aria-label="Кольори майстрів">
+          ${legendHtml}
+        </div>
+
+        <div class="gcal-swipe-viewport" id="gcal-swipe-viewport">
+          <div class="gcal-swipe-content ${slideClass}" id="gcal-swipe-content">
+            <div class="gcal-sticky-top">
+              ${daysHeadHtml}
+              <div class="gcal-salon-strips">
+                ${salonStripsHtml}
+                ${offStripHtml}
+              </div>
+            </div>
+
+            <div class="gcal-body" style="grid-template-columns:${colTemplate};">
+              <div class="gcal-hours-col" style="height:${totalHeight}px;">
+                ${hoursLabels.join('')}
+              </div>
+              ${dayColsHtml}
+            </div>
           </div>
         </div>
       </div>`;
   }
 
-  function buildBookingListHtml(ov) {
-    if (!ov.bookings.length) {
-      return `<div class="empty-state"><h4>На цю дату записів немає</h4><p>Натисніть «+ Новий запис», щоб додати візит вручну.</p></div>`;
+  function bindCalendarSwipe(viewport, content) {
+    let startX = 0;
+    let startY = 0;
+    let dx = 0;
+    let dy = 0;
+    let lock = null; // 'h' | 'v' | null
+    let pointerDown = false;
+    let didSwipe = false;
+
+    // Touch swipe (mobile primary)
+    viewport.addEventListener(
+      'touchstart',
+      (e) => {
+        if (e.touches.length !== 1) return;
+        const t = e.touches[0];
+        startX = t.clientX;
+        startY = t.clientY;
+        dx = 0;
+        dy = 0;
+        lock = null;
+        didSwipe = false;
+      },
+      { passive: true }
+    );
+
+    viewport.addEventListener(
+      'touchmove',
+      (e) => {
+        if (e.touches.length !== 1) return;
+        const t = e.touches[0];
+        dx = t.clientX - startX;
+        dy = t.clientY - startY;
+
+        if (!lock && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) {
+          lock = Math.abs(dx) > Math.abs(dy) * 1.1 ? 'h' : 'v';
+        }
+        if (lock === 'h') {
+          e.preventDefault();
+          content.classList.add('is-dragging');
+          const damped = Math.max(-72, Math.min(72, dx * 0.55));
+          content.style.transform = `translateX(${damped}px)`;
+        }
+      },
+      { passive: false }
+    );
+
+    const finishTouch = () => {
+      content.classList.remove('is-dragging');
+      content.style.transform = '';
+      if (lock === 'h' && Math.abs(dx) >= 40) {
+        didSwipe = true;
+        stepCalendar(dx < 0 ? 1 : -1);
+      }
+      lock = null;
+    };
+
+    viewport.addEventListener('touchend', finishTouch, { passive: true });
+    viewport.addEventListener('touchcancel', finishTouch, { passive: true });
+
+    // Mouse horizontal drag swipe (desktop convenience)
+    viewport.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'mouse' || e.button !== 0) return;
+      if (e.target.closest('button, input, select, a, .gcal-event')) return;
+      pointerDown = true;
+      startX = e.clientX;
+      startY = e.clientY;
+      dx = 0;
+      dy = 0;
+      lock = null;
+      didSwipe = false;
+      try {
+        viewport.setPointerCapture(e.pointerId);
+      } catch {}
+    });
+
+    viewport.addEventListener('pointermove', (e) => {
+      if (!pointerDown || e.pointerType !== 'mouse') return;
+      dx = e.clientX - startX;
+      dy = e.clientY - startY;
+      if (!lock && (Math.abs(dx) > 12 || Math.abs(dy) > 12)) {
+        lock = Math.abs(dx) > Math.abs(dy) * 1.1 ? 'h' : 'v';
+      }
+      if (lock === 'h') {
+        content.classList.add('is-dragging');
+        const damped = Math.max(-72, Math.min(72, dx * 0.5));
+        content.style.transform = `translateX(${damped}px)`;
+      }
+    });
+
+    const finishMouse = (e) => {
+      if (!pointerDown) return;
+      pointerDown = false;
+      try {
+        if (e && viewport.hasPointerCapture?.(e.pointerId)) {
+          viewport.releasePointerCapture(e.pointerId);
+        }
+      } catch {}
+      content.classList.remove('is-dragging');
+      content.style.transform = '';
+      if (lock === 'h' && Math.abs(dx) >= 48) {
+        didSwipe = true;
+        stepCalendar(dx < 0 ? 1 : -1);
+      }
+      lock = null;
+    };
+
+    viewport.addEventListener('pointerup', finishMouse);
+    viewport.addEventListener('pointercancel', finishMouse);
+
+    // Click empty calendar area -> quick new booking prefilled with clicked date & 30-min time
+    viewport.querySelectorAll('[data-day-col]').forEach((col) => {
+      col.addEventListener('click', (e) => {
+        if (didSwipe) {
+          didSwipe = false;
+          return;
+        }
+        if (e.target.closest('.gcal-event')) return;
+        const rect = col.getBoundingClientRect();
+        const relY = Math.max(0, e.clientY - rect.top);
+        const startHour = Number(col.dataset.startHour || 9);
+        const pxHour = Number(col.dataset.pxHour || 60);
+        const rawMin = startHour * 60 + (relY / pxHour) * 60;
+        const snappedMin = Math.max(540, Math.min(1110, Math.floor(rawMin / 30) * 30));
+        openBookingModal(null, {
+          date: col.dataset.dayCol,
+          startTime: minutesToHHMM(snappedMin),
+          salonId: state.salonId !== 'all' ? Number(state.salonId) : undefined,
+        });
+      });
+    });
+  }
+
+  function buildBookingListHtml(cal) {
+    const todayNum = parseUtcDate(cal.today).getUTCDate();
+    const listHeader = `
+      <div class="gcal-shell" style="margin-bottom:12px;">
+        <div class="gcal-toolbar" style="border-bottom:none;">
+          <div class="gcal-toolbar-left">
+            <div class="gcal-nav-arrows">
+              <button type="button" class="gcal-icon-btn" id="gcal-prev" aria-label="Попередній день">‹</button>
+              <button type="button" class="gcal-icon-btn" id="gcal-next" aria-label="Наступний день">›</button>
+            </div>
+            <h2 class="gcal-month-title">${escapeHtml(formatDateHuman(state.selectedDate, cal.today))}</h2>
+          </div>
+          <div class="gcal-toolbar-right">
+            <button type="button" class="gcal-today-btn" id="gcal-today">
+              <span class="gcal-today-cal-box tabular">${todayNum}</span>
+              <span>Сьогодні</span>
+            </button>
+            <input type="date" id="admin-date-picker" class="input gcal-date-input" value="${state.selectedDate}" />
+          </div>
+        </div>
+      </div>`;
+
+    if (!cal.bookings.length) {
+      return `${listHeader}<div class="empty-state"><h4>На цю дату записів немає</h4><p>Натисніть «+ Новий запис», щоб додати візит вручну.</p></div>`;
     }
     return `
+      ${listHeader}
       <div class="booking-cards two-col">
-        ${ov.bookings
+        ${cal.bookings
           .map(
             (bk) => `
-          <article class="b-card is-${bk.status}" data-edit-booking="${bk.id}" style="cursor:pointer;">
+          <article class="b-card is-${bk.status}" data-edit-booking="${bk.id}" style="cursor:pointer; border-left: 5px solid ${escapeHtml(bk.groomer_color || '#1fa2df')};">
             <div class="b-card-top">
               <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
                 <span class="b-time-badge tabular">${bk.start_time}–${bk.end_time}</span>
@@ -357,7 +953,7 @@
             <div class="b-service-line">${escapeHtml(bk.service_title)}</div>
             <div class="b-meta-row">
               <span>📍 ${escapeHtml(bk.salon_short_name)}</span>
-              <span>✂️ ${escapeHtml(bk.groomer_name)}</span>
+              <span><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${escapeHtml(bk.groomer_color || '#1fa2df')};margin-right:4px;"></span>${escapeHtml(bk.groomer_name)}</span>
               <span>👤 ${escapeHtml(bk.client_name)} (${escapeHtml(bk.client_phone)})</span>
               <strong class="tabular">${escapeHtml(bk.price_display)}</strong>
             </div>
@@ -372,14 +968,17 @@
   }
 
   // --- Booking Create / Edit Modal ---
-  function openBookingModal(bk) {
+  function openBookingModal(bk, preset = {}) {
     const modal = document.getElementById('admin-modal');
     const title = document.getElementById('admin-modal-title');
     const body = document.getElementById('admin-modal-body');
-    const salons = state.overview?.salons || [];
+    const salons = state.calendar?.salons || state.overview?.salons || [];
     const groomers = state.groomers || [];
 
     const isEdit = Boolean(bk);
+    const defaultSalonId = bk?.salon_id || preset.salonId || salons[0]?.id;
+    const defaultDate = bk?.date || preset.date || state.selectedDate || state.today;
+    const defaultStart = bk?.start_time || preset.startTime || '10:00';
     title.textContent = isEdit ? `Запис ${bk.booking_code}` : 'Новий запис (телефон / рецепція)';
 
     body.innerHTML = `
@@ -388,7 +987,7 @@
           <div class="field">
             <label>Салон</label>
             <select id="ab-salon" class="select">
-              ${salons.map((s) => `<option value="${s.id}" ${(bk?.salon_id || salons[0]?.id) === s.id ? 'selected' : ''}>${escapeHtml(s.short_name)}</option>`).join('')}
+              ${salons.map((s) => `<option value="${s.id}" ${defaultSalonId === s.id ? 'selected' : ''}>${escapeHtml(s.short_name)}</option>`).join('')}
             </select>
           </div>
           <div class="field">
@@ -402,11 +1001,11 @@
         <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px;">
           <div class="field">
             <label>Дата</label>
-            <input type="date" id="ab-date" class="input" value="${bk?.date || state.selectedDate}" required />
+            <input type="date" id="ab-date" class="input" value="${defaultDate}" required />
           </div>
           <div class="field">
             <label>Початок</label>
-            <input type="time" id="ab-start" class="input" value="${bk?.start_time || '10:00'}" step="1800" required />
+            <input type="time" id="ab-start" class="input" value="${defaultStart}" step="1800" required />
           </div>
           <div class="field">
             <label>Тривалість (хв)</label>
@@ -537,7 +1136,7 @@
           toast('Новий запис створено!', 'success');
         }
         closeModal();
-        await loadOverview();
+        await loadCalendar();
         renderTab();
       } catch (err) {
         toast(err.message, 'error');
@@ -550,7 +1149,7 @@
         await api(`/api/admin/bookings/${bk.id}`, { method: 'DELETE' });
         toast('Запис видалено', 'success');
         closeModal();
-        await loadOverview();
+        await loadCalendar();
         renderTab();
       });
     }
@@ -562,7 +1161,8 @@
 
   // --- TAB 2: GROOMERS & MULTI-SALON SCHEDULES ---
   function renderGroomersTab(root) {
-    const salons = state.overview?.salons || [];
+    const salons = state.calendar?.salons || state.overview?.salons || [];
+    const defaultNewColor = GROOMER_PALETTE[state.groomers.length % GROOMER_PALETTE.length];
 
     root.innerHTML = `
       <div class="card">
@@ -587,6 +1187,10 @@
           </div>
           <div class="field"><label>Логін для входу</label><input id="ng-user" class="input" placeholder="olga" required /></div>
           <div class="field"><label>Пароль</label><input id="ng-pass" class="input" value="1234" required /></div>
+          <div class="field">
+            <label>Колір слотів</label>
+            <input type="color" id="ng-color" class="input" value="${defaultNewColor}" style="padding:4px 8px; cursor:pointer;" />
+          </div>
           <label class="toggle-label" style="min-height:46px;"><input type="checkbox" id="ng-cats" /> Працює з котами</label>
           <button type="submit" class="btn btn-primary">+ Додати</button>
         </form>
@@ -600,7 +1204,7 @@
           <div class="card" data-groomer-card="${g.id}">
             <div class="card-title-row" style="flex-wrap:wrap;">
               <div style="display:flex; align-items:center; gap:10px;">
-                <div class="avatar-circle" style="background:${escapeHtml(g.avatar_color)}; width:42px; height:42px; font-size:0.88rem;">${escapeHtml(initials(g.name))}</div>
+                <div class="avatar-circle" data-groomer-avatar="${g.id}" style="background:${escapeHtml(g.avatar_color)}; width:42px; height:42px; font-size:0.88rem;">${escapeHtml(initials(g.name))}</div>
                 <div>
                   <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                     <h3>${escapeHtml(g.name)}</h3>
@@ -608,6 +1212,13 @@
                     ${g.handles_cats ? '<span class="tag-pill cat">Котомайстер</span>' : ''}
                   </div>
                   <small style="color:var(--ink-500);">Логін у кабінет грумера: <strong>${escapeHtml(g.username || '—')}</strong></small>
+                  <div class="color-swatches" style="margin-top:6px;" title="Колір слотів майстра у календарі">
+                    ${GROOMER_PALETTE.map(
+                      (hex) => `
+                      <button type="button" class="color-swatch ${String(g.avatar_color).toUpperCase() === hex.toUpperCase() ? 'active' : ''}"
+                              style="background:${hex};" data-set-gcolor="${g.id}" data-hex="${hex}" aria-label="Колір ${hex}"></button>`
+                    ).join('')}
+                  </div>
                 </div>
               </div>
               <button type="button" class="btn btn-primary btn-sm" data-save-sched="${g.id}">Зберегти графік</button>
@@ -649,6 +1260,7 @@
             primarySalonId: Number(document.getElementById('ng-salon').value),
             username: document.getElementById('ng-user').value,
             password: document.getElementById('ng-pass').value,
+            avatarColor: document.getElementById('ng-color').value,
             handlesCats: document.getElementById('ng-cats').checked,
           },
         });
@@ -657,6 +1269,25 @@
       } catch (err) {
         toast(err.message, 'error');
       }
+    });
+
+    root.querySelectorAll('[data-set-gcolor]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const gid = Number(btn.dataset.setGcolor);
+        const hex = btn.dataset.hex;
+        try {
+          await api(`/api/admin/groomers/${gid}`, {
+            method: 'PATCH',
+            body: { avatar_color: hex },
+          });
+          const target = state.groomers.find((x) => x.id === gid);
+          if (target) target.avatar_color = hex;
+          toast('Колір слотів майстра оновлено!', 'success');
+          renderTab();
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      });
     });
 
     root.querySelectorAll('[data-save-sched]').forEach((btn) => {
@@ -876,7 +1507,7 @@
             },
           });
           toast('Налаштування салону збережено!', 'success');
-          await loadOverview();
+          await loadCalendar();
         } catch (err) {
           toast(err.message, 'error');
         }
@@ -914,6 +1545,19 @@
     document.getElementById('btn-close-admin-modal').addEventListener('click', closeModal);
     document.getElementById('admin-modal').addEventListener('click', (e) => {
       if (e.target.id === 'admin-modal') closeModal();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (!state.user || state.tab !== 'bookings') return;
+      if (document.getElementById('admin-modal').classList.contains('open')) return;
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        stepCalendar(1);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        stepCalendar(-1);
+      }
     });
   }
 
