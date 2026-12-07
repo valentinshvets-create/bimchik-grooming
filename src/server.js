@@ -1,4 +1,5 @@
 const path = require('node:path');
+const fs = require('node:fs');
 const express = require('express');
 const cookieParser = require('cookie-parser');
 const { initDb } = require('./db');
@@ -10,12 +11,15 @@ const { createAdminRouter } = require('./routes/admin');
 
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
+const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
+fs.mkdirSync(path.join(UPLOADS_DIR, 'groomers'), { recursive: true });
 
 const db = initDb();
 const app = express();
 
 app.set('trust proxy', 1);
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '5mb' }));
 app.use(cookieParser());
 app.use(attachUser(db));
 
@@ -34,7 +38,8 @@ app.use('/api', createPublicRouter(db));
 app.use('/api/groomer', createGroomerRouter(db));
 app.use('/api/admin', createAdminRouter(db));
 
-// Static assets (cache images, always revalidate HTML/CSS/JS)
+// Persistent user-uploaded assets (groomer photos) + static assets
+app.use('/uploads', express.static(UPLOADS_DIR, { maxAge: '7d' }));
 app.use('/images', express.static(path.join(PUBLIC_DIR, 'images'), { maxAge: '1d' }));
 app.use(express.static(PUBLIC_DIR, { maxAge: 0, etag: true, lastModified: true }));
 

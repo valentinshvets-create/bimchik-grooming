@@ -161,6 +161,7 @@
       state.booking.serviceId = data.services[0]?.id || null;
 
       renderSalons();
+      renderFooterLocations();
       renderPriceList();
       renderTeamFilters();
       renderTeam();
@@ -168,6 +169,20 @@
     } catch (err) {
       toast(err.message || 'Не вдалося завантажити дані салонів', 'error');
     }
+  }
+
+  function renderFooterLocations() {
+    const el = document.getElementById('footer-locations');
+    if (!el || !state.salons.length) return;
+    el.innerHTML = state.salons
+      .map(
+        (s) => `
+      <div class="footer-location-item">
+        <a class="footer-phone" href="tel:${escapeHtml(s.phone.replace(/[^\d+]/g, ''))}">${escapeHtml(s.phone)}</a>
+        <span class="footer-address">${escapeHtml(s.address)}</span>
+      </div>`
+      )
+      .join('');
   }
 
   function renderSalons() {
@@ -368,6 +383,13 @@
     return first;
   }
 
+  function avatarInnerHtml(g) {
+    if (g.photo_url) {
+      return `<img src="${escapeHtml(g.photo_url)}" alt="${escapeHtml(g.name)}" />`;
+    }
+    return escapeHtml(initials(g.name));
+  }
+
   function renderTeam() {
     const grid = document.getElementById('groomers-grid');
     const salonsMap = new Map(state.salons.map((s) => [s.id, s.short_name]));
@@ -382,7 +404,7 @@
         return `
         <article class="groomer-card">
           <div class="groomer-head">
-            <div class="avatar-circle" style="background:${escapeHtml(g.avatar_color)}">${escapeHtml(initials(g.name))}</div>
+            <div class="avatar-circle" style="background:${escapeHtml(g.avatar_color)}">${avatarInnerHtml(g)}</div>
             <div>
               <h3>${escapeHtml(g.name)}</h3>
               <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
@@ -822,7 +844,7 @@
             return `
             <button type="button" class="groomer-pick-card ${b.groomerId === g.id ? 'selected' : ''}" data-choose-groomer="${g.id}">
               <div class="groomer-pick-left">
-                <div class="avatar-circle" style="background:${escapeHtml(g.avatar_color)}; width:44px; height:44px; font-size:0.9rem;">${escapeHtml(initials(g.name))}</div>
+                <div class="avatar-circle" style="background:${escapeHtml(g.avatar_color)}; width:44px; height:44px; font-size:0.9rem;">${avatarInnerHtml(g)}</div>
                 <div>
                   <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                     <strong>${escapeHtml(g.name)}</strong>

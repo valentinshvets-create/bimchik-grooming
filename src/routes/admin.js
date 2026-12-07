@@ -1,5 +1,7 @@
 const express = require('express');
 const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
 const { requireRole, hashPassword } = require('../auth');
 const {
   VALID_BOOKING_STATUSES,
@@ -16,6 +18,40 @@ const {
   intervalsOverlap,
 } = require('../slots');
 const { buildMonthlySheet, upsertMonthlySheetCell } = require('../monthly-sheet');
+
+function getGroomerUploadsDir() {
+  const dataDir = process.env.DATA_DIR || path.join(__dirname, '..', '..', 'data');
+  const dir = path.join(dataDir, 'uploads', 'groomers');
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function removeUploadedPhotoFile(photoUrl) {
+  if (!photoUrl || !String(photoUrl).startsWith('/uploads/groomers/')) return;
+  const filename = path.basename(String(photoUrl));
+  if (!filename || filename.includes('..')) return;
+  const fullPath = path.join(getGroomerUploadsDir(), filename);
+  try {
+    if (fs.existsSync(fullPath)) fs.unlinkSync(fullPath);
+  } catch {}
+}
+
+function saveGroomerPhotoDataUrl(groomerId, dataUrl, previousUrl = '') {
+  const match = /^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''));
+  if (!match) {
+    throw new Error('Невірний формат фото (підтримуються JPG, PNG, WebP)');
+  }
+  const ext = match[1] === 'jpeg' ? 'jpg' : match[1];
+  const buf = Buffer.from(match[2], 'base64');
+  if (!buf.length || buf.length > 2.5 * 1024 * 1024) {
+    throw new Error('Фото завелике (максимум 2.5 МБ)');
+  }
+  const dir = getGroomerUploadsDir();
+  const filename = `groomer-${groomerId}-${Date.now()}.${ext}`;
+  fs.writeFileSync(path.join(dir, filename), buf);
+  if (previousUrl) removeUploadedPhotoFile(previousUrl);
+  return `/uploads/groomers/${filename}`;
+}
 
 function createAdminRouter(db) {
   const router = express.Router();
@@ -200,6 +236,19 @@ function createAdminRouter(db) {
         end_time: minutesToTime(bl.end_min),
       }));
 
+    const allNotes = db
+      .prepare(
+        `SELECT * FROM calendar_notes
+         WHERE date >= ? AND date <= ?
+         ORDER BY date ASC, start_min ASC, id ASC`
+      )
+      .all(startDate, endDate)
+      .map((n) => ({
+        ...n,
+        start_time: minutesToTime(n.start_min),
+        end_time: minutesToTime(n.end_min),
+      }));
+
     const offOverridesRows = db
       .prepare(
         `SELECT so.groomer_id, so.date, so.reason, g.name, g.avatar_color
@@ -248,6 +297,7 @@ function createAdminRouter(db) {
         bookings: allBookings.filter((b) => b.date === dateStr && b.status !== 'cancelled'),
         allBookings: allBookings.filter((b) => b.date === dateStr),
         blocks: allBlocks.filter((bl) => bl.date === dateStr),
+        notes: allNotes.filter((n) => n.date === dateStr),
       });
     }
 
@@ -310,6 +360,7 @@ function createAdminRouter(db) {
       groomers,
       days,
       bookings: allBookings,
+      notes: allNotes,
       statusCounts,
       upcomingPending,
       kpi: {
@@ -568,15 +619,108 @@ function createAdminRouter(db) {
     res.json({ ok: true });
   });
 
-  // Groomers & Weekly Schedules
+  // Background Calendar Notes (never occupy/block client booking slots)
+  router.post('/notes', (req, res) => {
+    const b = req.body || {};
+    const dateStr = String(b.date || '').trim();
+    const startMin = timeToMinutes(b.startTime ?? b.start_time ?? '10:00');
+    const endMin = timeToMinutes(b.endTime ?? b.end_time ?? '11:00');
+    const noteText = String(b.text ?? b.note_text ?? '').trim();
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+      return res.status(400).json({ error: 'Вкажіть коректну дату нотатки' });
+    }
+    if (!Number.isFinite(startMin) || !Number.isFinite(endMin) || endMin <= startMin) {
+      return res.status(400).json({ error: 'Час закінчення має бути пізніше часу початку' });
+    }
+    if (!noteText) {
+      return res.status(400).json({ error: 'Введіть текст нотатки' });
+    }
+    if (noteText.length > 1000) {
+      return res.status(400).json({ error: 'Текст нотатки занадто довгий (максимум 1000 символів)' });
+    }
+
+    const info = db
+      .prepare(
+        `INSERT INTO calendar_notes (date, start_min, end_min, note_text)
+         VALUES (?, ?, ?, ?)`
+      )
+      .run(dateStr, startMin, endMin, noteText);
+    const created = db.prepare('SELECT * FROM calendar_notes WHERE id = ?').get(info.lastInsertRowid);
+    res.status(201).json({
+      note: {
+        ...created,
+        start_time: minutesToTime(created.start_min),
+        end_time: minutesToTime(created.end_min),
+      },
+    });
+  });
+
+  router.patch('/notes/:id', (req, res) => {
+    const id = Number(req.params.id);
+    const existing = db.prepare('SELECT * FROM calendar_notes WHERE id = ?').get(id);
+    if (!existing) return res.status(404).json({ error: 'Нотатку не знайдено' });
+
+    const b = req.body || {};
+    const dateStr = b.date !== undefined ? String(b.date).trim() : existing.date;
+    const startMin =
+      b.startTime !== undefined || b.start_time !== undefined
+        ? timeToMinutes(b.startTime ?? b.start_time)
+        : existing.start_min;
+    const endMin =
+      b.endTime !== undefined || b.end_time !== undefined
+        ? timeToMinutes(b.endTime ?? b.end_time)
+        : existing.end_min;
+    const noteText =
+      b.text !== undefined || b.note_text !== undefined
+        ? String(b.text ?? b.note_text ?? '').trim()
+        : existing.note_text;
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+      return res.status(400).json({ error: 'Вкажіть коректну дату нотатки' });
+    }
+    if (!Number.isFinite(startMin) || !Number.isFinite(endMin) || endMin <= startMin) {
+      return res.status(400).json({ error: 'Час закінчення має бути пізніше часу початку' });
+    }
+    if (!noteText) {
+      return res.status(400).json({ error: 'Введіть текст нотатки' });
+    }
+    if (noteText.length > 1000) {
+      return res.status(400).json({ error: 'Текст нотатки занадто довгий (максимум 1000 символів)' });
+    }
+
+    db.prepare(
+      `UPDATE calendar_notes
+       SET date = ?, start_min = ?, end_min = ?, note_text = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`
+    ).run(dateStr, startMin, endMin, noteText, id);
+
+    const updated = db.prepare('SELECT * FROM calendar_notes WHERE id = ?').get(id);
+    res.json({
+      note: {
+        ...updated,
+        start_time: minutesToTime(updated.start_min),
+        end_time: minutesToTime(updated.end_min),
+      },
+    });
+  });
+
+  router.delete('/notes/:id', (req, res) => {
+    const id = Number(req.params.id);
+    db.prepare('DELETE FROM calendar_notes WHERE id = ?').run(id);
+    res.json({ ok: true });
+  });
+
+  // Groomers Directory & Accounts
   router.get('/groomers', (req, res) => {
     const { date: today } = getKyivNow();
     const groomers = db
       .prepare(
         `SELECT g.*, u.username, s.short_name AS primary_salon_name
          FROM groomers g
-         LEFT JOIN users u ON u.groomer_id = g.id
+         LEFT JOIN users u ON u.groomer_id = g.id AND u.active = 1
          LEFT JOIN salons s ON s.id = g.primary_salon_id
+         WHERE g.active = 1
          ORDER BY g.sort_order ASC, g.id ASC`
       )
       .all();
@@ -625,40 +769,73 @@ function createAdminRouter(db) {
     const b = req.body || {};
     const name = String(b.name || '').trim();
     const tier = ['master', 'senior', 'top'].includes(b.tier) ? b.tier : 'master';
-    const primarySalonId = Number(b.primarySalonId) || 1;
+    const primarySalonId = Number(b.primarySalonId ?? b.primary_salon_id) || 1;
     const username = String(b.username || '').trim().toLowerCase();
     const password = String(b.password || '1234');
     if (!name || !username) {
       return res.status(400).json({ error: "Вкажіть ім'я та логін майстра" });
     }
+    if (!/^[a-z0-9._-]{2,40}$/.test(username)) {
+      return res.status(400).json({ error: 'Логін має містити 2–40 латинських символів, цифр, крапку, _ або -' });
+    }
 
-    const slug = `${username.replace(/[^a-z0-9_-]/g, '')}-${Date.now().toString().slice(-3)}`;
+    const slugBase = username.replace(/[^a-z0-9_-]/g, '') || 'groomer';
+    const slug = `${slugBase}-${Date.now().toString().slice(-4)}`;
     const roleTitle =
-      b.roleTitle || (tier === 'top' ? 'Топ майстер' : tier === 'senior' ? 'Старший майстер' : 'Майстер грумінгу');
+      String(b.roleTitle ?? b.role_title ?? '').trim() ||
+      (tier === 'top' ? 'Топ майстер' : tier === 'senior' ? 'Старший майстер' : 'Майстер грумінгу');
+    const instagram = normalizeInstagram(b.instagram);
+    const handlesCats = (b.handlesCats ?? b.handles_cats) ? 1 : 0;
+    const handlesLargeDogs =
+      (b.handlesLargeDogs ?? b.handles_large_dogs) === undefined
+        ? 1
+        : (b.handlesLargeDogs ?? b.handles_large_dogs)
+        ? 1
+        : 0;
+    const photoDataUrl = b.photoDataUrl ?? b.photo_data_url ?? '';
+    let savedPhotoUrl = '';
 
     db.exec('BEGIN IMMEDIATE');
     try {
-      const validColor = /^#[0-9a-fA-F]{6}$/.test(String(b.avatarColor || ''))
-        ? String(b.avatarColor)
+      const existingUser = db
+        .prepare('SELECT id FROM users WHERE lower(username) = ?')
+        .get(username);
+      if (existingUser) {
+        db.exec('ROLLBACK');
+        return res.status(400).json({ error: 'Цей логін уже зайнятий' });
+      }
+
+      const validColor = /^#[0-9a-fA-F]{6}$/.test(String(b.avatarColor ?? b.avatar_color ?? ''))
+        ? String(b.avatarColor ?? b.avatar_color)
         : '#039BE5';
 
       const gInfo = db
         .prepare(
-          `INSERT INTO groomers (slug, name, tier, role_title, bio, specialties, handles_cats, primary_salon_id, avatar_color, sort_order)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 99)`
+          `INSERT INTO groomers (
+             slug, name, tier, role_title, bio, specialties,
+             handles_cats, handles_large_dogs, primary_salon_id,
+             avatar_color, photo_url, instagram, sort_order
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, 99)`
         )
         .run(
           slug,
           name,
           tier,
           roleTitle,
-          String(b.bio || ''),
-          String(b.specialties || ''),
-          b.handlesCats ? 1 : 0,
+          String(b.bio || '').trim(),
+          String(b.specialties || '').trim(),
+          handlesCats,
+          handlesLargeDogs,
           primarySalonId,
-          validColor
+          validColor,
+          instagram
         );
-      const gid = gInfo.lastInsertRowid;
+      const gid = Number(gInfo.lastInsertRowid);
+
+      if (photoDataUrl) {
+        savedPhotoUrl = saveGroomerPhotoDataUrl(gid, photoDataUrl);
+        db.prepare('UPDATE groomers SET photo_url = ? WHERE id = ?').run(savedPhotoUrl, gid);
+      }
 
       db.prepare(
         `INSERT INTO users (username, password_hash, role, display_name, groomer_id)
@@ -677,41 +854,205 @@ function createAdminRouter(db) {
       }
 
       db.exec('COMMIT');
-      res.status(201).json({ id: gid });
+      res.status(201).json({ id: gid, photo_url: savedPhotoUrl });
     } catch (err) {
       db.exec('ROLLBACK');
-      res.status(400).json({ error: 'Логін уже зайнятий або невірні дані' });
+      if (savedPhotoUrl) removeUploadedPhotoFile(savedPhotoUrl);
+      res.status(400).json({ error: err.message || 'Логін уже зайнятий або невірні дані' });
     }
   });
 
   router.patch('/groomers/:id', (req, res) => {
     const id = Number(req.params.id);
+    const g = db.prepare('SELECT * FROM groomers WHERE id = ? AND active = 1').get(id);
+    if (!g) return res.status(404).json({ error: 'Майстра не знайдено' });
+
+    const b = req.body || {};
+    const nextName = b.name !== undefined ? String(b.name).trim() : g.name;
+    if (!nextName) return res.status(400).json({ error: "Ім'я майстра не може бути порожнім" });
+
+    const nextTier = ['master', 'senior', 'top'].includes(b.tier) ? b.tier : g.tier;
+    const nextRoleTitle =
+      b.role_title !== undefined || b.roleTitle !== undefined
+        ? String(b.role_title ?? b.roleTitle ?? '').trim()
+        : g.role_title;
+    const nextBio = b.bio !== undefined ? String(b.bio).trim() : g.bio;
+    const nextSpecialties = b.specialties !== undefined ? String(b.specialties).trim() : g.specialties;
+    const nextInstagram =
+      b.instagram !== undefined ? normalizeInstagram(b.instagram) : g.instagram || '';
+    const nextHandlesCats =
+      b.handles_cats !== undefined || b.handlesCats !== undefined
+        ? (b.handles_cats ?? b.handlesCats)
+          ? 1
+          : 0
+        : g.handles_cats;
+    const nextHandlesLarge =
+      b.handles_large_dogs !== undefined || b.handlesLargeDogs !== undefined
+        ? (b.handles_large_dogs ?? b.handlesLargeDogs)
+          ? 1
+          : 0
+        : g.handles_large_dogs;
+    const nextSalonId =
+      b.primary_salon_id || b.primarySalonId
+        ? Number(b.primary_salon_id ?? b.primarySalonId)
+        : g.primary_salon_id;
+    const nextColorRaw = b.avatar_color ?? b.avatarColor;
+    const nextColor =
+      nextColorRaw !== undefined && /^#[0-9a-fA-F]{6}$/.test(String(nextColorRaw))
+        ? String(nextColorRaw)
+        : g.avatar_color;
+    const nextActive = b.active !== undefined ? (b.active ? 1 : 0) : g.active;
+
+    const nextUsernameRaw = b.username !== undefined ? String(b.username).trim().toLowerCase() : null;
+    if (nextUsernameRaw !== null && nextUsernameRaw !== '' && !/^[a-z0-9._-]{2,40}$/.test(nextUsernameRaw)) {
+      return res.status(400).json({ error: 'Логін має містити 2–40 латинських символів, цифр, крапку, _ або -' });
+    }
+    const nextPassword = b.password !== undefined ? String(b.password) : '';
+
+    let nextPhotoUrl = g.photo_url || '';
+    let newlySavedPhoto = '';
+    let oldPhotoToDelete = '';
+    const photoDataUrl = b.photo_data_url ?? b.photoDataUrl;
+    const clearPhoto = Boolean(b.clear_photo ?? b.clearPhoto);
+
+    try {
+      if (photoDataUrl) {
+        newlySavedPhoto = saveGroomerPhotoDataUrl(id, photoDataUrl);
+        oldPhotoToDelete = g.photo_url || '';
+        nextPhotoUrl = newlySavedPhoto;
+      } else if (clearPhoto) {
+        oldPhotoToDelete = g.photo_url || '';
+        nextPhotoUrl = '';
+      }
+    } catch (photoErr) {
+      return res.status(400).json({ error: photoErr.message || 'Помилка завантаження фото' });
+    }
+
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const linkedUser = db
+        .prepare('SELECT * FROM users WHERE groomer_id = ? ORDER BY id ASC LIMIT 1')
+        .get(id);
+
+      if (nextUsernameRaw !== null) {
+        if (!nextUsernameRaw) {
+          throw new Error('Логін для входу не може бути порожнім');
+        }
+        const dup = db
+          .prepare('SELECT id FROM users WHERE lower(username) = ? AND id != ?')
+          .get(nextUsernameRaw, linkedUser ? linkedUser.id : -1);
+        if (dup) {
+          throw new Error('Цей логін уже зайнятий іншим користувачем');
+        }
+      }
+
+      db.prepare(
+        `UPDATE groomers
+         SET name = ?, tier = ?, role_title = ?, bio = ?, specialties = ?,
+             instagram = ?, handles_cats = ?, handles_large_dogs = ?,
+             primary_salon_id = ?, avatar_color = ?, photo_url = ?, active = ?
+         WHERE id = ?`
+      ).run(
+        nextName,
+        nextTier,
+        nextRoleTitle || (nextTier === 'top' ? 'Топ майстер' : nextTier === 'senior' ? 'Старший майстер' : 'Майстер грумінгу'),
+        nextBio,
+        nextSpecialties,
+        nextInstagram,
+        nextHandlesCats,
+        nextHandlesLarge,
+        nextSalonId,
+        nextColor,
+        nextPhotoUrl,
+        nextActive,
+        id
+      );
+
+      if (linkedUser) {
+        const finalUser = nextUsernameRaw || linkedUser.username;
+        if (nextPassword.trim()) {
+          db.prepare(
+            'UPDATE users SET username = ?, display_name = ?, password_hash = ? WHERE id = ?'
+          ).run(finalUser, nextName, hashPassword(nextPassword.trim()), linkedUser.id);
+        } else {
+          db.prepare('UPDATE users SET username = ?, display_name = ? WHERE id = ?').run(
+            finalUser,
+            nextName,
+            linkedUser.id
+          );
+        }
+      } else if (nextUsernameRaw) {
+        db.prepare(
+          `INSERT INTO users (username, password_hash, role, display_name, groomer_id)
+           VALUES (?, ?, 'groomer', ?, ?)`
+        ).run(nextUsernameRaw, hashPassword(nextPassword.trim() || '1234'), nextName, id);
+      }
+
+      const updated = db
+        .prepare(
+          `SELECT g.*, u.username, s.short_name AS primary_salon_name
+           FROM groomers g
+           LEFT JOIN users u ON u.groomer_id = g.id AND u.active = 1
+           LEFT JOIN salons s ON s.id = g.primary_salon_id
+           WHERE g.id = ?`
+        )
+        .get(id);
+
+      db.exec('COMMIT');
+      if (oldPhotoToDelete && oldPhotoToDelete !== nextPhotoUrl) {
+        removeUploadedPhotoFile(oldPhotoToDelete);
+      }
+      res.json({ ok: true, avatar_color: nextColor, photo_url: nextPhotoUrl, groomer: updated });
+    } catch (err) {
+      db.exec('ROLLBACK');
+      if (newlySavedPhoto) removeUploadedPhotoFile(newlySavedPhoto);
+      res.status(400).json({ error: err.message || 'Помилка збереження даних майстра' });
+    }
+  });
+
+  router.delete('/groomers/:id', (req, res) => {
+    const id = Number(req.params.id);
     const g = db.prepare('SELECT * FROM groomers WHERE id = ?').get(id);
     if (!g) return res.status(404).json({ error: 'Майстра не знайдено' });
-    const b = req.body || {};
-    const nextColor =
-      b.avatar_color !== undefined && /^#[0-9a-fA-F]{6}$/.test(String(b.avatar_color))
-        ? String(b.avatar_color)
-        : g.avatar_color;
 
-    db.prepare(
-      `UPDATE groomers
-       SET name = ?, tier = ?, role_title = ?, bio = ?, specialties = ?,
-           handles_cats = ?, primary_salon_id = ?, avatar_color = ?, active = ?
-       WHERE id = ?`
-    ).run(
-      b.name !== undefined ? String(b.name).trim() : g.name,
-      ['master', 'senior', 'top'].includes(b.tier) ? b.tier : g.tier,
-      b.role_title !== undefined ? String(b.role_title) : g.role_title,
-      b.bio !== undefined ? String(b.bio) : g.bio,
-      b.specialties !== undefined ? String(b.specialties) : g.specialties,
-      b.handles_cats !== undefined ? (b.handles_cats ? 1 : 0) : g.handles_cats,
-      b.primary_salon_id ? Number(b.primary_salon_id) : g.primary_salon_id,
-      nextColor,
-      b.active !== undefined ? (b.active ? 1 : 0) : g.active,
-      id
-    );
-    res.json({ ok: true, avatar_color: nextColor });
+    const photoToRemove = g.photo_url || '';
+    let mode = 'hard';
+
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      // Permanently delete the groomer's login account(s)
+      db.prepare('DELETE FROM users WHERE groomer_id = ?').run(id);
+      // Clean up schedule template, overrides & time blocks
+      db.prepare('DELETE FROM groomer_schedules WHERE groomer_id = ?').run(id);
+      db.prepare('DELETE FROM schedule_overrides WHERE groomer_id = ?').run(id);
+      db.prepare('DELETE FROM time_blocks WHERE groomer_id = ?').run(id);
+
+      const bookingCount = db
+        .prepare('SELECT COUNT(*) AS cnt FROM bookings WHERE groomer_id = ?')
+        .get(id).cnt;
+
+      if (bookingCount === 0) {
+        db.prepare('DELETE FROM monthly_sheet_cells WHERE groomer_id = ?').run(id);
+        db.prepare('DELETE FROM groomers WHERE id = ?').run(id);
+        mode = 'hard';
+      } else {
+        // Preserve FK integrity for historical bookings while removing groomer from all active views
+        db.prepare(
+          `UPDATE groomers
+           SET active = 0, photo_url = '', slug = ?
+           WHERE id = ?`
+        ).run(`deleted-${id}-${Date.now()}`, id);
+        mode = 'archived';
+      }
+
+      db.exec('COMMIT');
+      if (photoToRemove) removeUploadedPhotoFile(photoToRemove);
+      res.json({ ok: true, deletedAccount: true, mode });
+    } catch (err) {
+      db.exec('ROLLBACK');
+      console.error(err);
+      res.status(500).json({ error: 'Не вдалося видалити майстра' });
+    }
   });
 
   router.put('/groomers/:id/schedule', (req, res) => {
@@ -938,6 +1279,7 @@ function createAdminRouter(db) {
                 COALESCE(SUM(CASE WHEN b.status NOT IN ('cancelled','no_show') THEN b.total_price ELSE 0 END), 0) AS revenue
          FROM groomers g
          LEFT JOIN bookings b ON b.groomer_id = g.id
+         WHERE g.active = 1
          GROUP BY g.id
          ORDER BY revenue DESC`
       )

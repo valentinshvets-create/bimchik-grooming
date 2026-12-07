@@ -45,6 +45,7 @@ function initDb() {
       handles_large_dogs INTEGER DEFAULT 1,
       primary_salon_id INTEGER REFERENCES salons(id),
       avatar_color TEXT DEFAULT '#28A9E0',
+      photo_url TEXT DEFAULT '',
       instagram TEXT DEFAULT '',
       sort_order INTEGER DEFAULT 0,
       active INTEGER DEFAULT 1
@@ -161,17 +162,36 @@ function initDb() {
       UNIQUE(groomer_id, date, slot_index)
     );
 
+    CREATE TABLE IF NOT EXISTS calendar_notes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      date TEXT NOT NULL,
+      start_min INTEGER NOT NULL,
+      end_min INTEGER NOT NULL,
+      note_text TEXT NOT NULL DEFAULT '',
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+    );
+
     CREATE INDEX IF NOT EXISTS idx_bookings_date_salon ON bookings(date, salon_id);
     CREATE INDEX IF NOT EXISTS idx_bookings_groomer_date ON bookings(groomer_id, date);
     CREATE INDEX IF NOT EXISTS idx_bookings_phone ON bookings(client_phone);
     CREATE INDEX IF NOT EXISTS idx_time_blocks_groomer_date ON time_blocks(groomer_id, date);
     CREATE INDEX IF NOT EXISTS idx_monthly_sheet_date ON monthly_sheet_cells(date);
+    CREATE INDEX IF NOT EXISTS idx_calendar_notes_date ON calendar_notes(date);
   `);
 
   migrateBookingsSchema(db);
+  migrateGroomersSchema(db);
   seedIfEmpty(db);
   migrateDistinctGroomerColors(db);
   return db;
+}
+
+function migrateGroomersSchema(db) {
+  const cols = new Set(db.prepare('PRAGMA table_info(groomers)').all().map((c) => c.name));
+  if (!cols.has('photo_url')) {
+    db.exec("ALTER TABLE groomers ADD COLUMN photo_url TEXT DEFAULT ''");
+  }
 }
 
 function migrateBookingsSchema(db) {

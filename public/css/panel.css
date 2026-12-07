@@ -956,6 +956,116 @@ body.panel-page {
   background: #ea4335;
 }
 
+/* Background Calendar Notes (always pale black, hang in background behind bookings, never occupy slots) */
+.gcal-note {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  z-index: 1;
+  border-radius: 7px;
+  padding: 5px 10px;
+  background: rgba(18, 22, 28, 0.12);
+  border: 1.5px solid rgba(18, 22, 28, 0.28);
+  border-left: 4px solid rgba(18, 22, 28, 0.58);
+  color: #1b222c;
+  cursor: pointer;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  text-align: right;
+  gap: 2px;
+  transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.gcal-note:hover {
+  background: rgba(18, 22, 28, 0.19);
+  border-color: rgba(18, 22, 28, 0.45);
+  box-shadow: 0 3px 10px rgba(18, 22, 28, 0.14);
+}
+
+.gcal-note-head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: rgba(18, 22, 28, 0.72);
+  line-height: 1.15;
+}
+
+.gcal-note-text {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #161b22;
+  line-height: 1.24;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-width: 100%;
+}
+
+.gcal-shell.is-week .gcal-note {
+  left: 1px;
+  right: 1px;
+  padding: 2px 4px;
+  border-radius: 5px;
+  border-width: 1px;
+  border-left-width: 3px;
+  align-items: flex-start;
+  text-align: left;
+}
+
+.gcal-shell.is-week .gcal-note-head {
+  font-size: 0.56rem;
+  justify-content: flex-start;
+}
+
+.gcal-shell.is-week .gcal-note-text {
+  font-size: 0.61rem;
+  line-height: 1.12;
+}
+
+.btn-note {
+  background: rgba(18, 22, 28, 0.09);
+  color: #1b222c;
+  border: 1.5px solid rgba(18, 22, 28, 0.28);
+  box-shadow: var(--shadow-xs);
+}
+
+.btn-note:hover:not(:disabled) {
+  background: rgba(18, 22, 28, 0.16);
+  border-color: rgba(18, 22, 28, 0.45);
+  color: #0f1318;
+}
+
+.gcal-notes-list-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.gcal-note-list-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: rgba(18, 22, 28, 0.1);
+  border: 1.5px solid rgba(18, 22, 28, 0.26);
+  border-left: 4px solid rgba(18, 22, 28, 0.58);
+  color: #1b222c;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.14s ease;
+}
+
+.gcal-note-list-item:hover {
+  background: rgba(18, 22, 28, 0.16);
+}
+
 /* Booking & Block Event Cards (Groomer-colored like Google Calendar) */
 .gcal-event {
   position: absolute;
@@ -966,7 +1076,7 @@ body.panel-page {
   cursor: pointer;
   border: 1.5px solid rgba(255, 255, 255, 0.65);
   box-shadow: 0 2px 6px rgba(15, 42, 66, 0.14);
-  z-index: 2;
+  z-index: 3;
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -986,7 +1096,7 @@ body.panel-page {
 
 .gcal-event.is-completed {
   background-color: var(--ev-bg, #1fa2df);
-  opacity: 0.86;
+  filter: saturate(0.86);
 }
 
 /* Pending booking from website: partially hatched diagonal stripes + dashed border */
@@ -1299,6 +1409,138 @@ body.panel-page {
   border-color: var(--ink-900);
   transform: scale(1.14);
   box-shadow: 0 0 0 2px #fff inset;
+}
+
+/* Editable Groomers Directory Cards */
+.groomers-directory-list {
+  display: grid;
+  gap: 16px;
+}
+
+.groomer-admin-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.groomer-admin-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.groomer-photo-section {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.groomer-photo-preview {
+  width: 74px;
+  height: 74px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-weight: 800;
+  font-size: 1.35rem;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 3px solid #fff;
+  box-shadow: 0 4px 14px rgba(17, 74, 112, 0.16);
+  position: relative;
+}
+
+.groomer-photo-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.groomer-photo-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.groomer-photo-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.groomer-photo-input {
+  display: none;
+}
+
+.groomer-edit-grid {
+  display: grid;
+  gap: 10px 12px;
+  grid-template-columns: repeat(auto-fit, minmax(235px, 1fr));
+}
+
+.groomer-edit-grid .field-wide {
+  grid-column: 1 / -1;
+}
+
+.groomer-edit-grid .input,
+.groomer-edit-grid .select {
+  min-height: 42px;
+  padding: 8px 12px;
+  font-size: 0.88rem;
+}
+
+.groomer-edit-grid .textarea {
+  min-height: 68px;
+  padding: 8px 12px;
+  font-size: 0.88rem;
+}
+
+.groomer-toggles-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--sky-50);
+  border: 1px solid var(--line);
+}
+
+.groomer-color-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.groomer-color-picker {
+  width: 34px !important;
+  min-height: 30px !important;
+  height: 30px;
+  padding: 2px !important;
+  border-radius: 8px !important;
+  cursor: pointer;
+}
+
+.groomer-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.groomer-add-card {
+  border: 1.5px dashed var(--sky-400);
+  background: linear-gradient(180deg, #ffffff 0%, #f6fbff 100%);
 }
 
 /* Schedule Matrix Table */

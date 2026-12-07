@@ -612,4 +612,165 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
     const stayedNoShow = calPast2.json.days[0].bookings.find((x) => x.id === pastId);
     assert.equal(stayedNoShow.status, 'no_show');
   });
+
+  it('supports background calendar notes CRUD without blocking client booking slots', async () => {
+    const aLogin = await req('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'admin', password: 'bimchik2026' },
+    });
+    assert.equal(aLogin.status, 200);
+    const aCookie = aLogin.setCookie[0].split(';')[0];
+
+    const tuesday = nextWeekday(2);
+    const slotsBefore = await req(`/api/availability/slots?salonId=1&date=${tuesday}&durationMin=120&petType=dog`);
+    assert.equal(slotsBefore.status, 200);
+    const timesBefore = slotsBefore.json.slots.map((s) => s.startTime);
+    assert.ok(timesBefore.length > 0, 'Expected open slots on Tuesday');
+
+    // Create a full-day background note covering 10:00..18:00
+    const createNote = await req('/api/admin/notes', {
+      method: 'POST',
+      cookie: aCookie,
+      body: {
+        date: tuesday,
+        startTime: '10:00',
+        endTime: '18:00',
+        text: 'Кур’єр привозить шампуні та косметику',
+      },
+    });
+    assert.equal(createNote.status, 201);
+    const noteId = createNote.json.note.id;
+    assert.equal(createNote.json.note.start_time, '10:00');
+    assert.equal(createNote.json.note.end_time, '18:00');
+
+    // Verify note appears in admin calendar
+    const calRes = await req(`/api/admin/calendar?startDate=${tuesday}&days=1`, { cookie: aCookie });
+    assert.equal(calRes.status, 200);
+    assert.ok(calRes.json.days[0].notes.some((n) => n.id === noteId));
+    assert.ok(calRes.json.notes.some((n) => n.id === noteId));
+
+    // Verify client availability slots are 100% UNCHANGED by background note
+    const slotsAfter = await req(`/api/availability/slots?salonId=1&date=${tuesday}&durationMin=120&petType=dog`);
+    assert.equal(slotsAfter.status, 200);
+    assert.deepEqual(
+      slotsAfter.json.slots.map((s) => s.startTime),
+      timesBefore,
+      'Background note must NEVER block client booking slots'
+    );
+
+    // Edit note
+    const patchNote = await req(`/api/admin/notes/${noteId}`, {
+      method: 'PATCH',
+      cookie: aCookie,
+      body: { startTime: '11:00', endTime: '13:30', text: 'Оновлена фонова нотатка' },
+    });
+    assert.equal(patchNote.status, 200);
+    assert.equal(patchNote.json.note.note_text, 'Оновлена фонова нотатка');
+    assert.equal(patchNote.json.note.start_time, '11:00');
+    assert.equal(patchNote.json.note.end_time, '13:30');
+
+    // Delete note
+    const delNote = await req(`/api/admin/notes/${noteId}`, { method: 'DELETE', cookie: aCookie });
+    assert.equal(delNote.status, 200);
+    const calAfterDel = await req(`/api/admin/calendar?startDate=${tuesday}&days=1`, { cookie: aCookie });
+    assert.ok(!calAfterDel.json.notes.some((n) => n.id === noteId));
+  });
+
+  it('edits full groomer profile with photo upload and deletes groomer together with login account', async () => {
+    const aLogin = await req('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'admin', password: 'bimchik2026' },
+    });
+    assert.equal(aLogin.status, 200);
+    const aCookie = aLogin.setCookie[0].split(';')[0];
+
+    // Tiny valid 1x1 PNG base64
+    const tinyPngDataUrl =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Z0s0AAAAASUVORK5CYII=';
+
+    // 1. Add a new groomer with full profile + photo
+    const createG = await req('/api/admin/groomers', {
+      method: 'POST',
+      cookie: aCookie,
+      body: {
+        name: 'Ольга Тест',
+        tier: 'senior',
+        roleTitle: 'Старший грумер',
+        primarySalonId: 2,
+        username: 'olga_qa',
+        password: 'secret1',
+        instagram: 'olga.groom',
+        specialties: 'Мальтіпу, пудель',
+        bio: 'Делікатний грумінг',
+        avatarColor: '#8E24AA',
+        handlesCats: true,
+        handlesLargeDogs: false,
+        photoDataUrl: tinyPngDataUrl,
+      },
+    });
+    assert.equal(createG.status, 201);
+    const gid = createG.json.id;
+    assert.ok(createG.json.photo_url.startsWith('/uploads/groomers/'));
+
+    // Verify uploaded photo is served via HTTP 200
+    const imgRes = await fetch(`${baseUrl}${createG.json.photo_url}`);
+    assert.equal(imgRes.status, 200);
+    assert.ok(String(imgRes.headers.get('content-type')).includes('image/png'));
+
+    // Verify new groomer can log in with initial credentials
+    const gLogin1 = await req('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'olga_qa', password: 'secret1' },
+    });
+    assert.equal(gLogin1.status, 200);
+
+    // 2. Edit groomer profile, username, password, and clear photo
+    const patchG = await req(`/api/admin/groomers/${gid}`, {
+      method: 'PATCH',
+      cookie: aCookie,
+      body: {
+        name: 'Ольга Оновлена',
+        tier: 'top',
+        role_title: 'Топ грумер',
+        username: 'olga_renamed',
+        password: 'secret2',
+        instagram: '@olga_top',
+        bio: 'Оновлене біо',
+        clear_photo: true,
+      },
+    });
+    assert.equal(patchG.status, 200);
+    assert.equal(patchG.json.photo_url, '');
+    assert.equal(patchG.json.groomer.name, 'Ольга Оновлена');
+    assert.equal(patchG.json.groomer.username, 'olga_renamed');
+    assert.equal(patchG.json.groomer.instagram, '@olga_top');
+
+    // Old login fails, new login succeeds
+    const gLoginOld = await req('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'olga_qa', password: 'secret1' },
+    });
+    assert.equal(gLoginOld.status, 401);
+    const gLoginNew = await req('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'olga_renamed', password: 'secret2' },
+    });
+    assert.equal(gLoginNew.status, 200);
+
+    // 3. Delete groomer along with their account
+    const delG = await req(`/api/admin/groomers/${gid}`, { method: 'DELETE', cookie: aCookie });
+    assert.equal(delG.status, 200);
+    assert.equal(delG.json.deletedAccount, true);
+
+    // Verify groomer is gone from admin list, public bootstrap, and login is rejected (401)
+    const adminList = await req('/api/admin/groomers', { cookie: aCookie });
+    assert.ok(!adminList.json.groomers.some((g) => g.id === gid));
+    const bootAfter = await req('/api/bootstrap');
+    assert.ok(!bootAfter.json.groomers.some((g) => g.id === gid));
+    const gLoginAfterDel = await req('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'olga_renamed', password: 'secret2' },
+    });
+    assert.equal(gLoginAfterDel.status, 401);
+  });
 });

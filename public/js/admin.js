@@ -371,6 +371,7 @@
           <button type="button" class="segment-btn ${state.viewMode === 'list' ? 'active' : ''}" data-view-mode="list">Список</button>
         </div>
         <button type="button" class="btn btn-primary btn-sm" id="btn-new-booking">+ Новий запис</button>
+        <button type="button" class="btn btn-note btn-sm" id="btn-new-note">+ Додати нотатку</button>
       </div>`;
 
     const perSalonText = cal.kpi.perSalon.map((p) => `${p.short_name.split(',')[0]}: ${p.count}`).join(' · ');
@@ -525,6 +526,7 @@
     });
 
     document.getElementById('btn-new-booking').addEventListener('click', () => openBookingModal(null));
+    document.getElementById('btn-new-note')?.addEventListener('click', () => openNoteModal(null));
     const fabBtn = document.getElementById('btn-fab-new');
     if (fabBtn) fabBtn.addEventListener('click', () => openBookingModal(null));
 
@@ -583,6 +585,16 @@
       });
     });
 
+    // Click background calendar note -> edit/delete note modal
+    root.querySelectorAll('[data-edit-note]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const id = Number(el.dataset.editNote);
+        const note = (cal.notes || []).find((n) => n.id === id);
+        if (note) openNoteModal(note);
+      });
+    });
+
     // Quick confirm in List view
     root.querySelectorAll('[data-quick-confirm]').forEach((btn) => {
       btn.addEventListener('click', async (e) => {
@@ -623,13 +635,17 @@
     const todayNum = parseUtcDate(cal.today).getUTCDate();
     const hlGid = state.highlightGroomerId;
 
-    // Determine vertical hour range (default 09:00..19:00, auto-expands if bookings exist earlier/later)
+    // Determine vertical hour range (default 09:00..19:00, auto-expands if bookings or notes exist earlier/later)
     let startHour = 9;
     let endHour = 19;
     for (const d of days) {
       for (const b of d.bookings) {
         startHour = Math.min(startHour, Math.floor(b.start_min / 60));
         endHour = Math.max(endHour, Math.ceil(b.end_min / 60));
+      }
+      for (const n of d.notes || []) {
+        startHour = Math.min(startHour, Math.floor(n.start_min / 60));
+        endHour = Math.max(endHour, Math.ceil(n.end_min / 60));
       }
     }
     const pxPerHour = isWeek ? 54 : 66;
@@ -689,7 +705,7 @@
               </div>
               <div>
                 <strong style="display:block; font-size:0.94rem; color:var(--ink-900);">${escapeHtml(formatDateHuman(d.date, cal.today))}</strong>
-                <span style="font-size:0.74rem; color:var(--ink-500);">${d.bookings.length} записів · ${d.blocks.length} перерв</span>
+                <span style="font-size:0.74rem; color:var(--ink-500);">${d.bookings.length} записів · ${d.blocks.length} перерв${d.notes?.length ? ` · ${d.notes.length} нотаток` : ''}</span>
               </div>
             </div>
             <span class="gcal-swipe-hint">← свайп →</span>
@@ -904,6 +920,24 @@
           })
           .join('');
 
+        // Background pale-black notes (full column width, z-index 1 behind bookings, never block slots)
+        const notesHtml = (d.notes || [])
+          .map((n) => {
+            const top = Math.max(0, ((n.start_min - startHour * 60) / 60) * pxPerHour);
+            const rawHeight = ((n.end_min - n.start_min) / 60) * pxPerHour;
+            const height = Math.max(isWeek ? 22 : 30, rawHeight - 2);
+            const tip = `Нотатка (${n.start_time}–${n.end_time}): ${n.note_text}`;
+            return `
+              <div class="gcal-note" style="top:${top}px; height:${height}px;" data-edit-note="${n.id}" title="${escapeHtml(tip)}">
+                <div class="gcal-note-head">
+                  <span class="tabular">${escapeHtml(n.start_time)}–${escapeHtml(n.end_time)}</span>
+                  ${!isWeek ? '<span>Нотатка</span>' : ''}
+                </div>
+                <div class="gcal-note-text">${escapeHtml(n.note_text)}</div>
+              </div>`;
+          })
+          .join('');
+
         // Live current time red indicator line on today's column
         let nowLineHtml = '';
         if (d.isToday && cal.kyivMinutes >= startHour * 60 && cal.kyivMinutes <= endHour * 60) {
@@ -922,6 +956,7 @@
         return `
           <div class="${colCls}" data-day-col="${d.date}" data-start-hour="${startHour}" data-px-hour="${pxPerHour}" style="height:${totalHeight}px;">
             ${gridLinesHtml}
+            ${notesHtml}
             ${nowLineHtml}
             ${eventsHtml}
           </div>`;
@@ -1037,7 +1072,7 @@
     // Mouse horizontal drag swipe (desktop convenience)
     viewport.addEventListener('pointerdown', (e) => {
       if (e.pointerType !== 'mouse' || e.button !== 0) return;
-      if (e.target.closest('button, input, select, a, .gcal-event')) return;
+      if (e.target.closest('button, input, select, a, .gcal-event, .gcal-note')) return;
       pointerDown = true;
       startX = e.clientX;
       startY = e.clientY;
@@ -1091,7 +1126,7 @@
           didSwipe = false;
           return;
         }
-        if (e.target.closest('.gcal-event')) return;
+        if (e.target.closest('.gcal-event, .gcal-note')) return;
         const rect = col.getBoundingClientRect();
         const relY = Math.max(0, e.clientY - rect.top);
         const startHour = Number(col.dataset.startHour || 9);
@@ -1129,16 +1164,36 @@
         </div>
       </div>`;
 
+    const dayNotes = (cal.notes || []).filter((n) => n.date === state.selectedDate);
+    const notesStripHtml = dayNotes.length
+      ? `
+      <div class="gcal-notes-list-strip">
+        ${dayNotes
+          .map(
+            (n) => `
+          <button type="button" class="gcal-note-list-item" data-edit-note="${n.id}">
+            <div>
+              <div style="font-size:0.74rem; font-weight:800; opacity:0.75;" class="tabular">Нотатка · ${escapeHtml(n.start_time)}–${escapeHtml(n.end_time)}</div>
+              <div style="font-size:0.86rem; font-weight:700; margin-top:2px; white-space:pre-wrap;">${escapeHtml(n.note_text)}</div>
+            </div>
+            <span style="font-size:0.74rem; font-weight:700; opacity:0.7; white-space:nowrap;">Редагувати</span>
+          </button>`
+          )
+          .join('')}
+      </div>`
+      : '';
+
     const filteredBookings =
       state.statusFilter === 'all'
         ? cal.bookings.filter((bk) => bk.status !== 'cancelled')
         : cal.bookings.filter((bk) => bk.status === state.statusFilter);
 
     if (!filteredBookings.length) {
-      return `${listHeader}<div class="empty-state"><h4>Записів за обраним фільтром немає</h4><p>Змініть фільтр статусу або натисніть «+ Новий запис», щоб додати візит вручну.</p></div>`;
+      return `${listHeader}${notesStripHtml}<div class="empty-state"><h4>Записів за обраним фільтром немає</h4><p>Змініть фільтр статусу або натисніть «+ Новий запис», щоб додати візит вручну.</p></div>`;
     }
     return `
       ${listHeader}
+      ${notesStripHtml}
       <div class="booking-cards two-col">
         ${filteredBookings
           .map((bk) => {
@@ -1400,6 +1455,97 @@
     }
   }
 
+  function openNoteModal(note = null) {
+    const modal = document.getElementById('admin-modal');
+    const title = document.getElementById('admin-modal-title');
+    const body = document.getElementById('admin-modal-body');
+
+    const isEdit = Boolean(note);
+    const defaultDate = note?.date || state.selectedDate || state.today;
+    const defaultStart = note?.start_time || '10:00';
+    const defaultEnd = note?.end_time || '12:00';
+    const defaultText = note?.note_text || '';
+
+    title.textContent = isEdit ? 'Редагувати нотатку' : 'Додати нотатку у календар';
+
+    body.innerHTML = `
+      <form id="admin-note-form" style="display:grid; gap:12px;">
+        <div style="padding:10px 12px; border-radius:var(--radius-sm); background:rgba(18, 22, 28, 0.08); border:1px solid rgba(18, 22, 28, 0.22); border-left:4px solid rgba(18, 22, 28, 0.56); font-size:0.8rem; color:#1b222c; font-weight:600;">
+          Фонова нотатка (блідо-чорна): відображається в календарі на задньому плані та не займає вільні слоти для запису клієнтів.
+        </div>
+
+        <div class="field">
+          <label for="an-date">Дата *</label>
+          <input type="date" id="an-date" class="input" value="${escapeHtml(defaultDate)}" required />
+        </div>
+
+        <div class="choice-grid">
+          <div class="field">
+            <label for="an-start">Час початку *</label>
+            <input type="time" id="an-start" class="input" value="${escapeHtml(defaultStart)}" step="900" required />
+          </div>
+          <div class="field">
+            <label for="an-end">Час кінця *</label>
+            <input type="time" id="an-end" class="input" value="${escapeHtml(defaultEnd)}" step="900" required />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="an-text">Текст нотатки *</label>
+          <textarea id="an-text" class="textarea" style="min-height:96px;" placeholder="Наприклад: Приїде кур'єр з косметикою / Санітарна обробка / Зателефонувати клієнту..." required>${escapeHtml(defaultText)}</textarea>
+        </div>
+
+        <div style="display:flex; gap:8px; justify-content:space-between; flex-wrap:wrap; margin-top:4px;">
+          <button type="button" class="btn btn-danger btn-sm" id="btn-del-note">Видалити</button>
+          <button type="submit" class="btn btn-primary btn-sm">${isEdit ? 'Зберегти нотатку' : 'Додати нотатку'}</button>
+        </div>
+      </form>
+    `;
+
+    modal.classList.add('open');
+
+    document.getElementById('admin-note-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const payload = {
+        date: document.getElementById('an-date').value,
+        startTime: document.getElementById('an-start').value,
+        endTime: document.getElementById('an-end').value,
+        text: document.getElementById('an-text').value,
+      };
+      try {
+        if (isEdit) {
+          await api(`/api/admin/notes/${note.id}`, { method: 'PATCH', body: payload });
+          toast('Нотатку оновлено', 'success');
+        } else {
+          await api('/api/admin/notes', { method: 'POST', body: payload });
+          toast('Нотатку додано в календар', 'success');
+        }
+        closeModal();
+        await loadCalendar();
+        renderTab();
+      } catch (err) {
+        toast(err.message || 'Помилка збереження нотатки', 'error');
+      }
+    });
+
+    document.getElementById('btn-del-note').addEventListener('click', async () => {
+      if (!isEdit) {
+        closeModal();
+        return;
+      }
+      if (!confirm('Видалити цю нотатку з календаря?')) return;
+      try {
+        await api(`/api/admin/notes/${note.id}`, { method: 'DELETE' });
+        toast('Нотатку видалено', 'success');
+        closeModal();
+        await loadCalendar();
+        renderTab();
+      } catch (err) {
+        toast(err.message || 'Не вдалося видалити нотатку', 'error');
+      }
+    });
+  }
+
   function closeModal() {
     document.getElementById('admin-modal').classList.remove('open');
   }
@@ -1500,7 +1646,7 @@
       <div class="segment-bar">
         <div class="segment-group" id="groomers-subtab-seg">
           <button type="button" class="segment-btn ${state.groomersSubTab === 'monthly' ? 'active' : ''}" data-gsubtab="monthly">Таблиця на місяць</button>
-          <button type="button" class="segment-btn ${state.groomersSubTab === 'settings' ? 'active' : ''}" data-gsubtab="settings">Майстри та шаблон тижня</button>
+          <button type="button" class="segment-btn ${state.groomersSubTab === 'settings' ? 'active' : ''}" data-gsubtab="settings">Майстри</button>
         </div>
       </div>
       <div id="groomers-subtab-body" style="display:flex; flex-direction:column; gap:16px;"></div>
@@ -2109,94 +2255,367 @@
     viewport.addEventListener('pointercancel', finishMouse);
   }
 
+  function fileToSquareDataUrl(file, maxSize = 420) {
+    return new Promise((resolve, reject) => {
+      if (!file || !file.type || !file.type.startsWith('image/')) {
+        reject(new Error('Оберіть файл зображення (JPG, PNG або WebP)'));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Не вдалося прочитати файл'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Не вдалося обробити зображення'));
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          const side = Math.min(img.width, img.height);
+          const outSize = Math.min(maxSize, Math.max(120, side));
+          canvas.width = outSize;
+          canvas.height = outSize;
+          const sx = Math.floor((img.width - side) / 2);
+          const sy = Math.floor((img.height - side) / 2);
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, sx, sy, side, side, 0, 0, outSize, outSize);
+          resolve(canvas.toDataURL('image/jpeg', 0.86));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function renderGroomerAvatarInner(photoUrl, name) {
+    if (photoUrl) {
+      return `<img src="${escapeHtml(photoUrl)}" alt="${escapeHtml(name)}" />`;
+    }
+    return escapeHtml(initials(name));
+  }
+
   function renderGroomersSettingsView(container) {
     const salons = state.calendar?.salons || state.monthlySheet?.salons || state.overview?.salons || [];
     const defaultNewColor = GROOMER_PALETTE[state.groomers.length % GROOMER_PALETTE.length];
 
-    container.innerHTML = `
-      <div class="card">
-        <div class="card-title-row">
-          <h2>Додати нового майстра</h2>
-        </div>
-        <form id="add-groomer-form" style="display:grid; gap:10px; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); align-items:end;">
-          <div class="field"><label>Ім'я майстра</label><input id="ng-name" class="input" placeholder="Ольга" required /></div>
-          <div class="field">
-            <label>Грейд</label>
-            <select id="ng-tier" class="select">
-              <option value="master">Майстер</option>
-              <option value="senior">Старший майстер</option>
-              <option value="top">Топ майстер</option>
-            </select>
-          </div>
-          <div class="field">
-            <label>Основна філія</label>
-            <select id="ng-salon" class="select">
-              ${salons.map((s) => `<option value="${s.id}">${escapeHtml(s.short_name)}</option>`).join('')}
-            </select>
-          </div>
-          <div class="field"><label>Логін для входу</label><input id="ng-user" class="input" placeholder="olga" required /></div>
-          <div class="field"><label>Пароль</label><input id="ng-pass" class="input" value="1234" required /></div>
-          <div class="field">
-            <label>Колір майстра</label>
-            <input type="color" id="ng-color" class="input" value="${defaultNewColor}" style="padding:4px 8px; cursor:pointer;" />
-          </div>
-          <label class="toggle-label" style="min-height:46px;"><input type="checkbox" id="ng-cats" /> Працює з котами</label>
-          <button type="submit" class="btn btn-primary">+ Додати</button>
-        </form>
-      </div>
-
-      ${state.groomers
-        .map((g) => {
-          const daysOrder = [1, 2, 3, 4, 5, 6, 0];
-          const schedMap = new Map(g.schedule.map((s) => [s.day_of_week, s]));
-          return `
-          <div class="card" data-groomer-card="${g.id}">
-            <div class="card-title-row" style="flex-wrap:wrap;">
-              <div style="display:flex; align-items:center; gap:10px;">
-                <div class="avatar-circle" data-groomer-avatar="${g.id}" style="background:${escapeHtml(g.avatar_color)}; width:42px; height:42px; font-size:0.88rem;">${escapeHtml(initials(g.name))}</div>
-                <div>
+    const groomersListHtml = state.groomers.length
+      ? state.groomers
+          .map((g) => {
+            const colorHex = String(g.avatar_color || '#0288D1');
+            return `
+          <form class="card groomer-admin-card" data-groomer-card="${g.id}">
+            <div class="groomer-admin-top">
+              <div class="groomer-photo-section">
+                <div class="groomer-photo-preview" data-photo-preview="${g.id}" style="background:${escapeHtml(colorHex)};">
+                  ${renderGroomerAvatarInner(g.photo_url, g.name)}
+                </div>
+                <div class="groomer-photo-controls">
                   <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                    <h3>${escapeHtml(g.name)}</h3>
+                    <h3 style="margin:0; font-size:1.05rem;">${escapeHtml(g.name)}</h3>
                     ${tierBadge(g.tier)}
                     ${g.handles_cats ? '<span class="tag-pill cat">Котомайстер</span>' : ''}
                   </div>
-                  <small style="color:var(--ink-500);">Логін у кабінет грумера: <strong>${escapeHtml(g.username || '—')}</strong></small>
-                  <div class="color-swatches" style="margin-top:6px;" title="Колір майстра у календарі та місячному графіку">
-                    ${GROOMER_PALETTE.map(
-                      (hex) => `
-                      <button type="button" class="color-swatch ${String(g.avatar_color).toUpperCase() === hex.toUpperCase() ? 'active' : ''}"
-                              style="background:${hex};" data-set-gcolor="${g.id}" data-hex="${hex}" aria-label="Колір ${hex}"></button>`
-                    ).join('')}
+                  <div class="groomer-photo-btns">
+                    <label class="btn btn-secondary btn-xs" style="cursor:pointer;">
+                      📷 ${g.photo_url ? 'Змінити фото' : 'Завантажити фото'}
+                      <input type="file" accept="image/*" class="groomer-photo-input ge-photo-file" />
+                    </label>
+                    <button type="button" class="btn btn-danger btn-xs ge-photo-clear" style="${g.photo_url ? '' : 'display:none;'}">
+                      Прибрати фото
+                    </button>
                   </div>
                 </div>
               </div>
-              <button type="button" class="btn btn-primary btn-sm" data-save-sched="${g.id}">Зберегти графік</button>
+              <small style="color:var(--ink-500); font-weight:700;">Акаунт: <span style="color:var(--ink-900);">${escapeHtml(g.username || '—')}</span></small>
             </div>
 
-            <div class="sched-days-list">
-              ${daysOrder
-                .map((dow) => {
-                  const row = schedMap.get(dow) || { salon_id: g.primary_salon_id || 1, is_working: 0, start_time: '10:00', end_time: '18:00' };
-                  return `
-                  <div class="sched-day-row" data-dow="${dow}">
-                    <strong>${DOW_SHORT[dow]}</strong>
-                    <label class="toggle-label">
-                      <input type="checkbox" class="sc-work" ${row.is_working ? 'checked' : ''} />
-                      <span>Працює</span>
-                    </label>
-                    <select class="select sc-salon">
-                      ${salons.map((s) => `<option value="${s.id}" ${row.salon_id === s.id ? 'selected' : ''}>📍 ${escapeHtml(s.short_name)}</option>`).join('')}
-                    </select>
-                    <input type="time" class="input sc-start" value="${row.start_time}" step="1800" />
-                    <input type="time" class="input sc-end" value="${row.end_time}" step="1800" />
-                  </div>`;
-                })
-                .join('')}
+            <div class="groomer-edit-grid">
+              <div class="field">
+                <label>Ім'я майстра *</label>
+                <input type="text" class="input ge-name" value="${escapeHtml(g.name)}" required />
+              </div>
+              <div class="field">
+                <label>Грейд</label>
+                <select class="select ge-tier">
+                  <option value="master" ${g.tier === 'master' ? 'selected' : ''}>Майстер</option>
+                  <option value="senior" ${g.tier === 'senior' ? 'selected' : ''}>Старший майстер</option>
+                  <option value="top" ${g.tier === 'top' ? 'selected' : ''}>Топ майстер</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Посада / роль на сайті</label>
+                <input type="text" class="input ge-role" value="${escapeHtml(g.role_title || '')}" placeholder="Майстер грумінгу" />
+              </div>
+              <div class="field">
+                <label>Основна філія</label>
+                <select class="select ge-salon">
+                  ${salons.map((s) => `<option value="${s.id}" ${Number(g.primary_salon_id) === s.id ? 'selected' : ''}>${escapeHtml(s.short_name)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="field">
+                <label>Логін у кабінет *</label>
+                <input type="text" class="input ge-user" value="${escapeHtml(g.username || '')}" placeholder="viktoria" required />
+              </div>
+              <div class="field">
+                <label>Новий пароль (якщо змінюєте)</label>
+                <input type="password" class="input ge-pass" placeholder="Залиште порожнім" autocomplete="new-password" />
+              </div>
+              <div class="field">
+                <label>Instagram</label>
+                <input type="text" class="input ge-ig" value="${escapeHtml(g.instagram || '')}" placeholder="@nickname" />
+              </div>
+              <div class="field">
+                <label>Спеціалізація</label>
+                <input type="text" class="input ge-spec" value="${escapeHtml(g.specialties || '')}" placeholder="Йорки, шпіци, мальтіпу..." />
+              </div>
+              <div class="field field-wide">
+                <label>Про майстра (опис на сайті)</label>
+                <textarea class="textarea ge-bio" placeholder="Коротко про досвід та підхід до тварин...">${escapeHtml(g.bio || '')}</textarea>
+              </div>
             </div>
-          </div>`;
-        })
-        .join('')}
+
+            <div class="groomer-toggles-row">
+              <label class="toggle-label">
+                <input type="checkbox" class="ge-cats" ${g.handles_cats ? 'checked' : ''} />
+                <span>Працює з котами</span>
+              </label>
+              <label class="toggle-label">
+                <input type="checkbox" class="ge-large" ${g.handles_large_dogs !== 0 ? 'checked' : ''} />
+                <span>Працює з великими собаками</span>
+              </label>
+              <div class="groomer-color-row" style="margin-left:auto;">
+                <span style="font-size:0.78rem; font-weight:700; color:var(--ink-500);">Колір у календарі:</span>
+                <div class="color-swatches">
+                  ${GROOMER_PALETTE.map(
+                    (hex) => `
+                    <button type="button" class="color-swatch ${colorHex.toUpperCase() === hex.toUpperCase() ? 'active' : ''}"
+                            style="background:${hex};" data-pick-card-color="${hex}" aria-label="Колір ${hex}"></button>`
+                  ).join('')}
+                </div>
+                <input type="color" class="input groomer-color-picker ge-color" value="${escapeHtml(colorHex)}" aria-label="Власний колір" />
+              </div>
+            </div>
+
+            <div class="groomer-card-actions">
+              <button type="button" class="btn btn-danger btn-sm" data-delete-groomer="${g.id}" data-gname="${escapeHtml(g.name)}" data-guser="${escapeHtml(g.username || '')}">
+                Видалити майстра
+              </button>
+              <button type="submit" class="btn btn-primary btn-sm">Зберегти зміни</button>
+            </div>
+          </form>`;
+          })
+          .join('')
+      : `<div class="empty-state"><h4>Активних майстрів ще немає</h4><p>Додайте першого майстра за допомогою форми нижче.</p></div>`;
+
+    container.innerHTML = `
+      <div class="groomers-directory-list">
+        ${groomersListHtml}
+      </div>
+
+      <div class="card groomer-add-card" id="add-groomer-section">
+        <div class="card-title-row">
+          <h2>Додати нового майстра</h2>
+        </div>
+        <form id="add-groomer-form" style="display:flex; flex-direction:column; gap:14px;">
+          <div class="groomer-photo-section">
+            <div class="groomer-photo-preview" id="ng-photo-preview" style="background:${defaultNewColor};">+</div>
+            <div class="groomer-photo-controls">
+              <strong style="font-size:0.88rem; color:var(--ink-700);">Фото майстра (необов'язково)</strong>
+              <div class="groomer-photo-btns">
+                <label class="btn btn-secondary btn-xs" style="cursor:pointer;">
+                  📷 Обрати фото
+                  <input type="file" accept="image/*" id="ng-photo-file" class="groomer-photo-input" />
+                </label>
+                <button type="button" class="btn btn-danger btn-xs" id="ng-photo-clear" style="display:none;">Прибрати</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="groomer-edit-grid">
+            <div class="field"><label>Ім'я майстра *</label><input id="ng-name" class="input" placeholder="Ольга" required /></div>
+            <div class="field">
+              <label>Грейд</label>
+              <select id="ng-tier" class="select">
+                <option value="master">Майстер</option>
+                <option value="senior">Старший майстер</option>
+                <option value="top">Топ майстер</option>
+              </select>
+            </div>
+            <div class="field"><label>Посада / роль</label><input id="ng-role" class="input" placeholder="Майстер грумінгу" /></div>
+            <div class="field">
+              <label>Основна філія</label>
+              <select id="ng-salon" class="select">
+                ${salons.map((s) => `<option value="${s.id}">${escapeHtml(s.short_name)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field"><label>Логін для входу *</label><input id="ng-user" class="input" placeholder="olga" required /></div>
+            <div class="field"><label>Пароль *</label><input id="ng-pass" class="input" value="1234" required /></div>
+            <div class="field"><label>Instagram</label><input id="ng-ig" class="input" placeholder="@nickname" /></div>
+            <div class="field"><label>Спеціалізація</label><input id="ng-spec" class="input" placeholder="Йорки, шпіци, мальтіпу..." /></div>
+            <div class="field field-wide"><label>Про майстра (біо)</label><textarea id="ng-bio" class="textarea" placeholder="Досвід, підхід та сильні сторони майстра..."></textarea></div>
+          </div>
+
+          <div class="groomer-toggles-row">
+            <label class="toggle-label"><input type="checkbox" id="ng-cats" /> <span>Працює з котами</span></label>
+            <label class="toggle-label"><input type="checkbox" id="ng-large" checked /> <span>Працює з великими собаками</span></label>
+            <div class="groomer-color-row" style="margin-left:auto;">
+              <span style="font-size:0.78rem; font-weight:700; color:var(--ink-500);">Колір:</span>
+              <input type="color" id="ng-color" class="input groomer-color-picker" value="${defaultNewColor}" />
+            </div>
+          </div>
+
+          <div style="display:flex; justify-content:flex-end;">
+            <button type="submit" class="btn btn-primary">+ Додати нового майстра</button>
+          </div>
+        </form>
+      </div>
     `;
+
+    // Bind existing groomer edit cards
+    container.querySelectorAll('[data-groomer-card]').forEach((form) => {
+      const gid = Number(form.dataset.groomerCard);
+      const groomer = state.groomers.find((x) => x.id === gid);
+      if (!groomer) return;
+
+      let stagedPhotoDataUrl = null;
+      let clearPhotoFlag = false;
+
+      const previewEl = form.querySelector(`[data-photo-preview="${gid}"]`);
+      const photoInput = form.querySelector('.ge-photo-file');
+      const clearBtn = form.querySelector('.ge-photo-clear');
+      const colorInput = form.querySelector('.ge-color');
+      const nameInput = form.querySelector('.ge-name');
+
+      const refreshPreview = () => {
+        const curColor = colorInput.value || groomer.avatar_color || '#0288D1';
+        previewEl.style.background = curColor;
+        const activePhoto = stagedPhotoDataUrl || (clearPhotoFlag ? '' : groomer.photo_url || '');
+        previewEl.innerHTML = renderGroomerAvatarInner(activePhoto, nameInput.value || groomer.name);
+        clearBtn.style.display = activePhoto ? '' : 'none';
+      };
+
+      photoInput.addEventListener('change', async () => {
+        const file = photoInput.files?.[0];
+        if (!file) return;
+        try {
+          stagedPhotoDataUrl = await fileToSquareDataUrl(file);
+          clearPhotoFlag = false;
+          refreshPreview();
+        } catch (err) {
+          toast(err.message || 'Не вдалося завантажити фото', 'error');
+        }
+      });
+
+      clearBtn.addEventListener('click', () => {
+        stagedPhotoDataUrl = null;
+        clearPhotoFlag = true;
+        photoInput.value = '';
+        refreshPreview();
+      });
+
+      form.querySelectorAll('[data-pick-card-color]').forEach((sw) => {
+        sw.addEventListener('click', () => {
+          const hex = sw.dataset.pickCardColor;
+          colorInput.value = hex;
+          form.querySelectorAll('[data-pick-card-color]').forEach((b) => {
+            b.classList.toggle('active', b === sw);
+          });
+          refreshPreview();
+        });
+      });
+
+      colorInput.addEventListener('input', () => {
+        const hex = colorInput.value.toUpperCase();
+        form.querySelectorAll('[data-pick-card-color]').forEach((b) => {
+          b.classList.toggle('active', b.dataset.pickCardColor.toUpperCase() === hex);
+        });
+        refreshPreview();
+      });
+
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const body = {
+          name: nameInput.value.trim(),
+          tier: form.querySelector('.ge-tier').value,
+          role_title: form.querySelector('.ge-role').value.trim(),
+          primary_salon_id: Number(form.querySelector('.ge-salon').value),
+          username: form.querySelector('.ge-user').value.trim(),
+          password: form.querySelector('.ge-pass').value,
+          instagram: form.querySelector('.ge-ig').value.trim(),
+          specialties: form.querySelector('.ge-spec').value.trim(),
+          bio: form.querySelector('.ge-bio').value.trim(),
+          handles_cats: form.querySelector('.ge-cats').checked,
+          handles_large_dogs: form.querySelector('.ge-large').checked,
+          avatar_color: colorInput.value,
+        };
+        if (stagedPhotoDataUrl) body.photo_data_url = stagedPhotoDataUrl;
+        else if (clearPhotoFlag) body.clear_photo = true;
+
+        try {
+          await api(`/api/admin/groomers/${gid}`, { method: 'PATCH', body });
+          toast(`Дані майстра ${body.name} збережено!`, 'success');
+          await loadAllForTab();
+        } catch (err) {
+          toast(err.message || 'Помилка збереження майстра', 'error');
+        }
+      });
+    });
+
+    // Bind delete groomer (and their account)
+    container.querySelectorAll('[data-delete-groomer]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const gid = Number(btn.dataset.deleteGroomer);
+        const gname = btn.dataset.gname || 'цього майстра';
+        const guser = btn.dataset.guser ? ` (акаунт «${btn.dataset.guser}»)` : '';
+        if (!confirm(`Видалити майстра ${gname} разом з обліковим записом${guser}? Цю дію неможливо скасувати.`)) {
+          return;
+        }
+        try {
+          await api(`/api/admin/groomers/${gid}`, { method: 'DELETE' });
+          toast(`Майстра ${gname} та його обліковий запис видалено`, 'success');
+          state.calendar = null;
+          await loadAllForTab();
+        } catch (err) {
+          toast(err.message || 'Не вдалося видалити майстра', 'error');
+        }
+      });
+    });
+
+    // Bind Add New Groomer form (at bottom)
+    let newPhotoDataUrl = '';
+    const ngPreview = document.getElementById('ng-photo-preview');
+    const ngPhotoFile = document.getElementById('ng-photo-file');
+    const ngPhotoClear = document.getElementById('ng-photo-clear');
+    const ngColor = document.getElementById('ng-color');
+    const ngName = document.getElementById('ng-name');
+
+    const refreshNewPreview = () => {
+      ngPreview.style.background = ngColor.value || defaultNewColor;
+      if (newPhotoDataUrl) {
+        ngPreview.innerHTML = `<img src="${newPhotoDataUrl}" alt="Фото нового майстра" />`;
+        ngPhotoClear.style.display = '';
+      } else {
+        ngPreview.textContent = ngName.value.trim() ? initials(ngName.value) : '+';
+        ngPhotoClear.style.display = 'none';
+      }
+    };
+
+    ngPhotoFile.addEventListener('change', async () => {
+      const file = ngPhotoFile.files?.[0];
+      if (!file) return;
+      try {
+        newPhotoDataUrl = await fileToSquareDataUrl(file);
+        refreshNewPreview();
+      } catch (err) {
+        toast(err.message || 'Не вдалося обробити фото', 'error');
+      }
+    });
+
+    ngPhotoClear.addEventListener('click', () => {
+      newPhotoDataUrl = '';
+      ngPhotoFile.value = '';
+      refreshNewPreview();
+    });
+
+    ngColor.addEventListener('input', refreshNewPreview);
+    ngName.addEventListener('input', refreshNewPreview);
 
     document.getElementById('add-groomer-form').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -2204,62 +2623,27 @@
         await api('/api/admin/groomers', {
           method: 'POST',
           body: {
-            name: document.getElementById('ng-name').value,
+            name: ngName.value.trim(),
             tier: document.getElementById('ng-tier').value,
+            roleTitle: document.getElementById('ng-role').value.trim(),
             primarySalonId: Number(document.getElementById('ng-salon').value),
-            username: document.getElementById('ng-user').value,
+            username: document.getElementById('ng-user').value.trim(),
             password: document.getElementById('ng-pass').value,
-            avatarColor: document.getElementById('ng-color').value,
+            instagram: document.getElementById('ng-ig').value.trim(),
+            specialties: document.getElementById('ng-spec').value.trim(),
+            bio: document.getElementById('ng-bio').value.trim(),
+            avatarColor: ngColor.value,
             handlesCats: document.getElementById('ng-cats').checked,
+            handlesLargeDogs: document.getElementById('ng-large').checked,
+            photoDataUrl: newPhotoDataUrl || undefined,
           },
         });
         toast('Нового майстра додано!', 'success');
+        state.calendar = null;
         await loadAllForTab();
       } catch (err) {
-        toast(err.message, 'error');
+        toast(err.message || 'Не вдалося додати майстра', 'error');
       }
-    });
-
-    container.querySelectorAll('[data-set-gcolor]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const gid = Number(btn.dataset.setGcolor);
-        const hex = btn.dataset.hex;
-        try {
-          await api(`/api/admin/groomers/${gid}`, {
-            method: 'PATCH',
-            body: { avatar_color: hex },
-          });
-          const target = state.groomers.find((x) => x.id === gid);
-          if (target) target.avatar_color = hex;
-          const sheetGroomer = state.monthlySheet?.groomers?.find((x) => x.id === gid);
-          if (sheetGroomer) sheetGroomer.avatar_color = hex;
-          toast('Колір майстра оновлено!', 'success');
-          renderTab();
-        } catch (err) {
-          toast(err.message, 'error');
-        }
-      });
-    });
-
-    container.querySelectorAll('[data-save-sched]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const gid = Number(btn.dataset.saveSched);
-        const card = container.querySelector(`[data-groomer-card="${gid}"]`);
-        const days = [...card.querySelectorAll('.sched-day-row')].map((row) => ({
-          day_of_week: Number(row.dataset.dow),
-          is_working: row.querySelector('.sc-work').checked,
-          salon_id: Number(row.querySelector('.sc-salon').value),
-          start_time: row.querySelector('.sc-start').value,
-          end_time: row.querySelector('.sc-end').value,
-        }));
-        try {
-          await api(`/api/admin/groomers/${gid}/schedule`, { method: 'PUT', body: { days } });
-          await loadMonthlySheet(state.sheetMonth);
-          toast('Тижневий графік оновлено! Таблицю та слоти синхронізовано.', 'success');
-        } catch (err) {
-          toast(err.message, 'error');
-        }
-      });
     });
   }
 
