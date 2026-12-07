@@ -1,6 +1,6 @@
 (() => {
   const {
-    DOW_FULL,
+    DOW_SHORT,
     escapeHtml,
     brandLogoHtml,
     toast,
@@ -13,6 +13,11 @@
     tierBadge,
   } = window.Bimchik;
 
+  const MONTHS_NOM = [
+    'Січень', 'Лютий', 'Березень', 'Квітень', 'Травень', 'Червень',
+    'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень',
+  ];
+
   const state = {
     user: null,
     groomer: null,
@@ -21,8 +26,67 @@
     today: '',
     dayData: null,
     weekData: null,
-    schedData: null,
+    sheetMonth: '',
+    monthlySheet: null,
   };
+
+  function hexToPastelTint(hex, ratio = 0.22) {
+    const clean = String(hex || '#1fa2df').replace('#', '');
+    if (!/^[0-9a-fA-F]{6}$/.test(clean)) return '#eaf5fd';
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    const mix = (ch) => Math.round(255 * (1 - ratio) + ch * ratio);
+    return `rgb(${mix(r)}, ${mix(g)}, ${mix(b)})`;
+  }
+
+  function formatMonthLabel(ym, includeYear = false) {
+    if (!ym || !/^\d{4}-\d{2}$/.test(ym)) return ym || '';
+    const [y, m] = ym.split('-').map(Number);
+    const name = MONTHS_NOM[m - 1] || ym;
+    return includeYear ? `${name} ${y}` : name;
+  }
+
+  function shiftMonthStr(ym, delta) {
+    const [y, m] = ym.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1 + delta, 1, 12, 0, 0));
+    return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
+  }
+
+  function parseSalaryInput(raw) {
+    const str = String(raw ?? '').trim();
+    if (!str) return { empty: true, valid: true, value: null };
+    const cleaned = str.replace(',', '.').replace(/\s+/g, '');
+    const num = Number(cleaned);
+    if (!Number.isFinite(num) || num < 0 || num > 1000000) {
+      return { empty: false, valid: false, value: null };
+    }
+    return { empty: false, valid: true, value: Math.round(num * 100) / 100 };
+  }
+
+  function formatSumVal(num) {
+    const rounded = Math.round((Number(num) || 0) * 100) / 100;
+    return rounded.toLocaleString('uk-UA', { maximumFractionDigits: 2 });
+  }
+
+  function computePersonalTotals(sheet, gid) {
+    let firstHalf = 0;
+    let secondHalf = 0;
+    let monthTotal = 0;
+    for (const d of sheet.days) {
+      const gDay = d.groomers[gid];
+      if (!gDay) continue;
+      for (const r of gDay.rows) {
+        if (r.salary !== null && r.salary !== undefined && Number.isFinite(Number(r.salary))) {
+          const val = Number(r.salary);
+          if (d.day <= 15) firstHalf += val;
+          else secondHalf += val;
+          monthTotal += val;
+        }
+      }
+    }
+    return { firstHalf, secondHalf, monthTotal };
+  }
 
   async function init() {
     document.getElementById('panel-brand').innerHTML = brandLogoHtml('Кабінет грумера');
@@ -123,8 +187,11 @@
     renderCurrentTab();
   }
 
-  async function loadSchedule() {
-    state.schedData = await api('/api/groomer/schedule');
+  async function loadSchedule(monthStr = state.sheetMonth) {
+    const q = monthStr ? `?month=${encodeURIComponent(monthStr)}` : '';
+    const data = await api(`/api/groomer/monthly-sheet${q}`);
+    state.monthlySheet = data;
+    state.sheetMonth = data.month;
     renderCurrentTab();
   }
 
@@ -236,7 +303,7 @@
         <input type="date" id="groomer-date-input" class="input" style="width:auto; min-height:44px;" value="${d.date}" />
       </div>
 
-      <div class="kpi-grid">
+      <div class="kpi-grid" style="grid-template-columns: repeat(2, 1fr);">
         <div class="kpi-card">
           <small>Активних записів</small>
           <strong class="tabular">${d.summary.total}</strong>
@@ -244,14 +311,6 @@
         <div class="kpi-card">
           <small>Завершено</small>
           <strong class="tabular">${d.summary.completed}</strong>
-        </div>
-        <div class="kpi-card">
-          <small>Очікувана каса</small>
-          <strong class="tabular">${formatMoney(d.summary.expectedRevenue)}</strong>
-        </div>
-        <div class="kpi-card">
-          <small>Виконано на суму</small>
-          <strong class="tabular" style="color:var(--mint-600);">${formatMoney(d.summary.completedRevenue)}</strong>
         </div>
       </div>
 
@@ -316,14 +375,10 @@
     }
 
     root.innerHTML = `
-      <div class="kpi-grid" style="grid-template-columns: repeat(2, 1fr);">
+      <div class="kpi-grid" style="grid-template-columns: 1fr;">
         <div class="kpi-card">
           <small>Записів за 7 днів</small>
           <strong class="tabular">${w.weekBookings}</strong>
-        </div>
-        <div class="kpi-card">
-          <small>Прогноз виручки</small>
-          <strong class="tabular">${formatMoney(w.weekRevenue)}</strong>
         </div>
       </div>
 
@@ -359,176 +414,434 @@
     });
   }
 
+  // --- PERSONAL MONTHLY SCHEDULE & PAYROLL TABLE (1-to-1 with Admin Table) ---
+  const pendingCellSaves = new Map();
+  let saveIndicatorHideTimer = null;
+
+  function setSaveIndicator(mode, label) {
+    const pill = document.getElementById('msheet-save-pill');
+    if (!pill) return;
+    if (saveIndicatorHideTimer) {
+      clearTimeout(saveIndicatorHideTimer);
+      saveIndicatorHideTimer = null;
+    }
+    pill.textContent = label;
+    pill.classList.remove('saving', 'visible');
+    if (mode === 'saving') {
+      pill.classList.add('saving', 'visible');
+    } else if (mode === 'saved') {
+      pill.classList.add('visible');
+      saveIndicatorHideTimer = setTimeout(() => {
+        pill.classList.remove('visible');
+      }, 2200);
+    }
+  }
+
+  async function persistCellNow(payload) {
+    setSaveIndicator('saving', 'Збереження…');
+    try {
+      await api('/api/groomer/monthly-sheet/cell', {
+        method: 'PUT',
+        body: payload,
+      });
+      if (!pendingCellSaves.size) {
+        setSaveIndicator('saved', '✓ Збережено');
+      }
+    } catch (err) {
+      setSaveIndicator('idle', '');
+      toast(err.message || 'Помилка збереження комірки', 'error');
+    }
+  }
+
+  function queueCellSave(key, payload, immediate = false) {
+    const prev = pendingCellSaves.get(key);
+    if (prev && prev.timer) clearTimeout(prev.timer);
+    const merged = prev ? { ...prev.payload, ...payload } : { ...payload };
+
+    if (immediate) {
+      pendingCellSaves.delete(key);
+      return persistCellNow(merged);
+    }
+
+    setSaveIndicator('saving', 'Збереження…');
+    const timer = setTimeout(() => {
+      pendingCellSaves.delete(key);
+      persistCellNow(merged);
+    }, 550);
+    pendingCellSaves.set(key, { timer, payload: merged });
+  }
+
+  async function flushPendingCellSaves() {
+    if (!pendingCellSaves.size) return;
+    const entries = [...pendingCellSaves.entries()];
+    pendingCellSaves.clear();
+    await Promise.all(
+      entries.map(([, item]) => {
+        if (item.timer) clearTimeout(item.timer);
+        return persistCellNow(item.payload);
+      })
+    );
+  }
+
+  function updateLiveTotalsDom(gid) {
+    const sheet = state.monthlySheet;
+    if (!sheet) return;
+    const t = computePersonalTotals(sheet, gid);
+    sheet.totals[gid] = t;
+
+    const elH1 = document.querySelector(`[data-sum-half1="${gid}"]`);
+    const elH2 = document.querySelector(`[data-sum-half2="${gid}"]`);
+    const elTot = document.querySelector(`[data-sum-total="${gid}"]`);
+    if (elH1) elH1.textContent = formatSumVal(t.firstHalf);
+    if (elH2) elH2.textContent = formatSumVal(t.secondHalf);
+    if (elTot) elTot.textContent = formatSumVal(t.monthTotal);
+
+    const grandEl = document.getElementById('msheet-grand-total');
+    if (grandEl) {
+      grandEl.textContent = `Разом за місяць: ${formatSumVal(t.monthTotal)} грн`;
+    }
+  }
+
   function renderScheduleView(root) {
-    const sc = state.schedData;
-    if (!sc) {
-      root.innerHTML = '<div class="empty-state"><p>Завантаження графіка...</p></div>';
+    const sheet = state.monthlySheet;
+    if (!sheet || !sheet.groomers?.length) {
+      root.innerHTML = '<div class="card"><div class="empty-state">Завантаження графіка на місяць…</div></div>';
       return;
     }
 
-    const defaultDate = state.selectedDate || state.today;
+    const g = sheet.groomers[0];
+    const totals = computePersonalTotals(sheet, g.id);
+    sheet.totals[g.id] = totals;
+
+    const curYear = sheet.currentMonth.split('-')[0];
+    const quickMonths = sheet.quickMonths || [sheet.month];
+    const isPastMonth = !quickMonths.includes(sheet.month);
+    const monthPillsList = isPastMonth ? [sheet.month, ...quickMonths] : quickMonths;
+
+    const formatPillLabel = (ym) => {
+      const [y] = ym.split('-');
+      const base = formatMonthLabel(ym, false);
+      return y !== curYear ? `${base} '${y.slice(2)}` : base;
+    };
+
+    const canGoNext = sheet.month < sheet.maxMonth;
+    const mmStr = sheet.month.split('-')[1];
+    const bodyRowsHtml = [];
+
+    for (const d of sheet.days) {
+      const ddStr = String(d.day).padStart(2, '0');
+      const dowStr = DOW_SHORT[d.dayOfWeek] || '';
+      const dateCls = [
+        'msheet-date-cell',
+        d.dayOfWeek === 0 ? 'is-sunday' : '',
+        d.isToday ? 'is-today' : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+
+      const gDay = d.groomers[g.id];
+      const isWork = Boolean(gDay?.isWorking);
+      const stateCls = isWork ? 'is-work' : 'is-off';
+      const styleAttr = isWork
+        ? `style="--m-color:${escapeHtml(g.avatar_color)}; --m-tint:${hexToPastelTint(g.avatar_color, 0.22)};"`
+        : '';
+
+      for (let slot = 0; slot < 4; slot++) {
+        const isLastSlot = slot === 3;
+        const row = gDay?.rows?.[slot] || { breed: '', isAutoBreed: false, salary: null };
+        const shiftBtnHtml =
+          slot === 0
+            ? `<button type="button" class="msheet-shift-btn ${isWork ? '' : 'is-off'}"
+                       data-cycle-shift="${g.id}" data-date="${d.date}"
+                       data-working="${isWork ? '1' : '0'}" data-salon-id="${gDay?.salonId || ''}"
+                       title="${
+                         isWork
+                           ? `Салон ${gDay?.salonNum || 1} (${gDay?.shiftText || '10:00–18:00'}) · натисніть, щоб змінити салон або поставити вихідний`
+                           : 'Вихідний · натисніть, щоб поставити робочу зміну'
+                       }">${isWork ? gDay?.salonNum || '1' : 'В'}</button>`
+            : '';
+
+        const salaryVal =
+          row.salary !== null && row.salary !== undefined ? String(row.salary) : '';
+
+        bodyRowsHtml.push(`
+          <tr class="msheet-day-row ${isLastSlot ? 'msheet-row-last' : ''}" data-day="${d.day}" data-slot="${slot}">
+            ${
+              slot === 0
+                ? `<td rowspan="4" class="${dateCls}">
+                    <span class="msheet-date-dow">${escapeHtml(dowStr)}</span>
+                    <span class="msheet-date-num tabular">${ddStr}.${mmStr}</span>
+                  </td>`
+                : ''
+            }
+            <td class="msheet-cell ${stateCls} m-col-start" ${styleAttr}>
+              <div class="msheet-cell-inner">
+                ${shiftBtnHtml}
+                <input type="text"
+                       class="msheet-input msheet-input-breed ${row.isAutoBreed ? 'is-auto' : ''}"
+                       data-gid="${g.id}" data-date="${d.date}" data-day="${d.day}" data-slot="${slot}"
+                       value="${escapeHtml(row.breed || '')}"
+                       title="${escapeHtml(row.breed || (row.isAutoBreed ? 'Підтягнуто із запису' : ''))}"
+                       autocomplete="off" />
+              </div>
+            </td>
+            <td class="msheet-cell ${stateCls} m-col-end" ${styleAttr}>
+              <input type="text" inputmode="decimal"
+                     class="msheet-input msheet-input-salary"
+                     data-gid="${g.id}" data-date="${d.date}" data-day="${d.day}" data-slot="${slot}"
+                     value="${escapeHtml(salaryVal)}"
+                     autocomplete="off" />
+            </td>
+          </tr>`);
+      }
+
+      // Automatic subtotal row between day 15 and day 16 (sums days 1..15)
+      if (d.day === 15) {
+        bodyRowsHtml.push(`
+          <tr class="msheet-summary-row is-half" data-summary="half1">
+            <td class="msheet-sum-date tabular">1–15</td>
+            <td class="msheet-sum-label">Сума 1–15</td>
+            <td class="msheet-sum-val m-col-end tabular" data-sum-half1="${g.id}">${formatSumVal(totals.firstHalf)}</td>
+          </tr>`);
+      }
+    }
+
+    // End-of-month subtotal (days 16..end) + Full month total right below it
+    bodyRowsHtml.push(`
+      <tr class="msheet-summary-row is-half" data-summary="half2">
+        <td class="msheet-sum-date tabular">16–${sheet.daysInMonth}</td>
+        <td class="msheet-sum-label">Сума 16–${sheet.daysInMonth}</td>
+        <td class="msheet-sum-val m-col-end tabular" data-sum-half2="${g.id}">${formatSumVal(totals.secondHalf)}</td>
+      </tr>
+      <tr class="msheet-summary-row is-month-total" data-summary="total">
+        <td class="msheet-sum-date">Місяць</td>
+        <td class="msheet-sum-label">За місяць</td>
+        <td class="msheet-sum-val m-col-end tabular" data-sum-total="${g.id}">${formatSumVal(totals.monthTotal)}</td>
+      </tr>`);
 
     root.innerHTML = `
-      <div class="card">
-        <div class="card-title-row">
-          <h2>Заблокувати час (перерва / обід)</h2>
-        </div>
-        <form id="block-form" style="display:grid; gap:10px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); align-items:end;">
-          <div class="field">
-            <label>Дата</label>
-            <input type="date" id="bl-date" class="input" value="${defaultDate}" required />
+      <div class="msheet-shell is-personal">
+        <div class="msheet-toolbar">
+          <div class="msheet-month-nav">
+            <button type="button" class="msheet-nav-btn" id="msheet-prev-month" aria-label="Попередній місяць" title="Попередній місяць">‹</button>
+            <div class="msheet-month-pills" role="tablist" aria-label="Вибір місяця">
+              ${monthPillsList
+                .map(
+                  (ym) => `
+                <button type="button" class="msheet-month-btn ${ym === sheet.month ? 'active' : ''}" data-select-month="${ym}">
+                  ${escapeHtml(formatPillLabel(ym))}
+                </button>`
+                )
+                .join('')}
+            </div>
+            <button type="button" class="msheet-nav-btn" id="msheet-next-month" aria-label="Наступний місяць" title="${canGoNext ? 'Наступний місяць' : 'Доступно до +2 місяців наперед'}" ${canGoNext ? '' : 'disabled'}>›</button>
           </div>
-          <div class="field">
-            <label>З</label>
-            <input type="time" id="bl-start" class="input" value="13:00" step="1800" required />
-          </div>
-          <div class="field">
-            <label>До</label>
-            <input type="time" id="bl-end" class="input" value="14:00" step="1800" required />
-          </div>
-          <div class="field">
-            <label>Причина</label>
-            <input type="text" id="bl-reason" class="input" value="Обідня перерва" required />
-          </div>
-          <button type="submit" class="btn btn-primary">Закрити слоти</button>
-        </form>
-      </div>
 
-      <div class="card">
-        <div class="card-title-row">
-          <h2>Виняток на дату (вихідний або спецзміна)</h2>
+          <div class="msheet-status-meta">
+            <span class="msheet-save-pill" id="msheet-save-pill">✓ Збережено</span>
+            <span class="msheet-grand-badge tabular" id="msheet-grand-total">Разом за місяць: ${formatSumVal(totals.monthTotal)} грн</span>
+          </div>
         </div>
-        <form id="override-form" style="display:grid; gap:10px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); align-items:end;">
-          <div class="field">
-            <label>Дата</label>
-            <input type="date" id="ov-date" class="input" value="${addDays(state.today, 1)}" required />
-          </div>
-          <div class="field">
-            <label>Тип дня</label>
-            <select id="ov-type" class="select">
-              <option value="0">Вихідний день</option>
-              <option value="1">Робоча спецзміна</option>
-            </select>
-          </div>
-          <div class="field">
-            <label>Салон (якщо робочий)</label>
-            <select id="ov-salon" class="select">
-              ${sc.salons.map((s) => `<option value="${s.id}">${escapeHtml(s.short_name)}</option>`).join('')}
-            </select>
-          </div>
-          <div class="field">
-            <label>Коментар</label>
-            <input type="text" id="ov-reason" class="input" placeholder="Вихідний / навчання..." />
-          </div>
-          <button type="submit" class="btn btn-soft">Застосувати</button>
-        </form>
 
-        ${
-          sc.overrides.length
-            ? `<div style="margin-top:14px; display:flex; flex-direction:column; gap:6px;">
-                <strong style="font-size:0.82rem; color:var(--ink-500);">Активні винятки:</strong>
-                ${sc.overrides
-                  .map(
-                    (o) => `
-                  <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 12px; background:var(--sky-50); border-radius:10px; font-size:0.84rem;">
-                    <span><strong>${o.date}</strong> · ${o.is_working ? `Зміна ${o.start_time}–${o.end_time} (${escapeHtml(o.salon_name)})` : 'Вихідний'} ${o.reason ? `· ${escapeHtml(o.reason)}` : ''}</span>
-                    <button type="button" class="btn btn-danger btn-xs" data-del-ov="${o.id}">✕</button>
-                  </div>`
-                  )
-                  .join('')}
-              </div>`
-            : ''
-        }
-      </div>
-
-      <div class="card">
-        <div class="card-title-row">
-          <h2>Мій постійний тижневий графік</h2>
+        <div class="msheet-hint-bar">
+          <div class="msheet-legend-items">
+            <span class="msheet-swatch-key"><span class="msheet-swatch-box" style="background:${hexToPastelTint(g.avatar_color, 0.3)}; border-color:${escapeHtml(g.avatar_color)};"></span> Колір майстра — робочий</span>
+            <span class="msheet-swatch-key"><span class="msheet-swatch-box off"></span> Зелений — вихідний</span>
+            <span class="msheet-swatch-key"><strong>1 / 2 / В</strong> — змінити філію або вихідний</span>
+          </div>
+          <span>Порода підтягується з записів до сьогодні · всі клітинки редагуються</span>
         </div>
-        <div class="sched-days-list">
-          ${sc.weekly
-            .map(
-              (d) => `
-            <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 12px; border-radius:12px; background:${d.is_working ? 'var(--sky-50)' : '#f8fafc'}; border:1px solid var(--line); font-size:0.86rem;">
-              <strong>${DOW_FULL[d.day_of_week]}</strong>
-              <span>${d.is_working ? `📍 ${escapeHtml(d.salon_name)} · <strong class="tabular">${d.start_time}–${d.end_time}</strong>` : '<span style="color:var(--ink-400);">Вихідний</span>'}</span>
-            </div>`
-            )
-            .join('')}
+
+        <div class="msheet-viewport" id="msheet-viewport">
+          <table class="msheet-table">
+            <colgroup>
+              <col style="width:54px;" />
+              <col style="width:calc((100% - 54px) * 0.67);" />
+              <col style="width:calc((100% - 54px) * 0.33);" />
+            </colgroup>
+            <thead>
+              <tr class="msheet-head-masters">
+                <th class="msheet-corner">Дата</th>
+                <th colspan="2" class="m-col-end" style="background:${escapeHtml(g.avatar_color)};">${escapeHtml(g.name)}</th>
+              </tr>
+              <tr class="msheet-head-sub">
+                <th class="msheet-sub-date"></th>
+                <th>Порода</th>
+                <th class="m-col-end">ЗП</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${bodyRowsHtml.join('')}
+            </tbody>
+          </table>
         </div>
       </div>
-
-      ${
-        sc.blocks.length
-          ? `<div class="card">
-              <div class="card-title-row"><h2>Заплановані перерви</h2></div>
-              <div style="display:flex; flex-direction:column; gap:8px;">
-                ${sc.blocks
-                  .map(
-                    (b) => `
-                  <div style="display:flex; justify-content:space-between; align-items:center; padding:9px 12px; background:var(--sky-50); border-radius:12px; font-size:0.85rem;">
-                    <span><strong>${b.date}</strong> · <span class="tabular">${b.start_time}–${b.end_time}</span> · ${escapeHtml(b.reason)}</span>
-                    <button type="button" class="btn btn-danger btn-xs" data-del-block-sc="${b.id}">Видалити</button>
-                  </div>`
-                  )
-                  .join('')}
-              </div>
-            </div>`
-          : ''
-      }
     `;
 
-    document.getElementById('block-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
+    // Month switcher buttons
+    const switchMonth = async (targetYm) => {
+      if (!targetYm || targetYm === sheet.month) return;
+      if (targetYm > sheet.maxMonth) return;
+      await flushPendingCellSaves();
       try {
-        await api('/api/groomer/blocks', {
-          method: 'POST',
-          body: {
-            date: document.getElementById('bl-date').value,
-            startTime: document.getElementById('bl-start').value,
-            endTime: document.getElementById('bl-end').value,
-            reason: document.getElementById('bl-reason').value,
-          },
-        });
-        toast('Слоти заблоковано! Клієнти не зможуть записатися на цей час.', 'success');
-        await loadSchedule();
+        await loadSchedule(targetYm);
       } catch (err) {
-        toast(err.message, 'error');
+        toast(err.message || 'Не вдалося завантажити місяць', 'error');
       }
+    };
+
+    document.getElementById('msheet-prev-month')?.addEventListener('click', () => {
+      switchMonth(shiftMonthStr(sheet.month, -1));
+    });
+    document.getElementById('msheet-next-month')?.addEventListener('click', () => {
+      if (canGoNext) switchMonth(shiftMonthStr(sheet.month, 1));
+    });
+    root.querySelectorAll('[data-select-month]').forEach((btn) => {
+      btn.addEventListener('click', () => switchMonth(btn.dataset.selectMonth));
     });
 
-    document.getElementById('override-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      try {
-        await api('/api/groomer/overrides', {
-          method: 'POST',
-          body: {
-            date: document.getElementById('ov-date').value,
-            isWorking: document.getElementById('ov-type').value === '1',
-            salonId: Number(document.getElementById('ov-salon').value),
-            reason: document.getElementById('ov-reason').value,
-          },
-        });
-        toast('Зміну на дату збережено', 'success');
-        await loadSchedule();
-      } catch (err) {
-        toast(err.message, 'error');
-      }
-    });
+    // Cycle shift badge (Salon 1 -> Salon 2 -> Day Off -> Salon 1)
+    const viewport = document.getElementById('msheet-viewport');
+    root.querySelectorAll('[data-cycle-shift]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        await flushPendingCellSaves();
+        const dateStr = btn.dataset.date;
+        const wasWorking = btn.dataset.working === '1';
+        const prevSalonId = Number(btn.dataset.salonId) || 0;
+        const salons = sheet.salons || [];
+        const s1 = salons[0]?.id || 1;
+        const s2 = salons[1]?.id || s1;
 
-    root.querySelectorAll('[data-del-ov]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        await api(`/api/groomer/overrides/${btn.dataset.delOv}`, { method: 'DELETE' });
-        toast('Виняток видалено', 'success');
-        await loadSchedule();
+        let nextWorking = true;
+        let nextSalonId = s1;
+        if (!wasWorking) {
+          nextWorking = true;
+          nextSalonId = s1;
+        } else if (prevSalonId === s1 && s2 !== s1) {
+          nextWorking = true;
+          nextSalonId = s2;
+        } else {
+          nextWorking = false;
+          nextSalonId = prevSalonId || s1;
+        }
+
+        const scrollY = window.scrollY;
+        const vpTop = viewport ? viewport.scrollTop : 0;
+        try {
+          await api('/api/groomer/overrides', {
+            method: 'POST',
+            body: {
+              date: dateStr,
+              salonId: nextSalonId,
+              isWorking: nextWorking,
+              startTime: '10:00',
+              endTime: '18:00',
+              reason: nextWorking ? 'Спецзміна' : 'Вихідний',
+            },
+          });
+          await loadSchedule(sheet.month);
+          window.scrollTo(0, scrollY);
+          const newVp = document.getElementById('msheet-viewport');
+          if (newVp) newVp.scrollTop = vpTop;
+          toast(
+            nextWorking
+              ? `Зміна встановлена: Салон ${nextSalonId === s1 ? 1 : 2}`
+              : 'Поставлено вихідний',
+            'success'
+          );
+        } catch (err) {
+          toast(err.message || 'Помилка зміни графіка', 'error');
+        }
       });
     });
 
-    root.querySelectorAll('[data-del-block-sc]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        await api(`/api/groomer/blocks/${btn.dataset.delBlockSc}`, { method: 'DELETE' });
-        toast('Перерву видалено', 'success');
-        await loadSchedule();
+    const getModelRow = (dayNum, slot) => {
+      const dayObj = sheet.days.find((x) => x.day === dayNum);
+      return dayObj?.groomers?.[g.id]?.rows?.[slot] || null;
+    };
+
+    // Breed inputs (manual override, autosaved)
+    root.querySelectorAll('.msheet-input-breed').forEach((inp) => {
+      const dateStr = inp.dataset.date;
+      const dayNum = Number(inp.dataset.day);
+      const slot = Number(inp.dataset.slot);
+      const key = `${dateStr}|${slot}|breed`;
+
+      const handleBreedSave = (immediate) => {
+        const val = inp.value;
+        inp.classList.remove('is-auto');
+        inp.title = val;
+        const mRow = getModelRow(dayNum, slot);
+        if (mRow) {
+          mRow.breed = val;
+          mRow.isAutoBreed = false;
+        }
+        queueCellSave(key, { date: dateStr, slotIndex: slot, breedText: val }, immediate);
+      };
+
+      inp.addEventListener('input', () => handleBreedSave(false));
+      inp.addEventListener('blur', () => {
+        if (pendingCellSaves.has(key)) handleBreedSave(true);
+      });
+    });
+
+    // Salary inputs (numeric, live subtotal & monthly total updates, autosaved)
+    root.querySelectorAll('.msheet-input-salary').forEach((inp) => {
+      const dateStr = inp.dataset.date;
+      const dayNum = Number(inp.dataset.day);
+      const slot = Number(inp.dataset.slot);
+      const key = `${dateStr}|${slot}|salary`;
+
+      const handleSalaryChange = (immediate) => {
+        const parsed = parseSalaryInput(inp.value);
+        if (!parsed.valid) {
+          inp.style.color = '#c62828';
+          return;
+        }
+        inp.style.color = '';
+        const mRow = getModelRow(dayNum, slot);
+        if (mRow) {
+          mRow.salary = parsed.value;
+        }
+        updateLiveTotalsDom(g.id);
+        queueCellSave(
+          key,
+          { date: dateStr, slotIndex: slot, salary: parsed.empty ? null : parsed.value },
+          immediate
+        );
+      };
+
+      inp.addEventListener('input', () => handleSalaryChange(false));
+      inp.addEventListener('blur', () => {
+        const parsed = parseSalaryInput(inp.value);
+        if (!parsed.valid) {
+          toast('Введіть коректне число у колонку зарплати', 'error');
+          const mRow = getModelRow(dayNum, slot);
+          inp.value = mRow && mRow.salary !== null ? String(mRow.salary) : '';
+          inp.style.color = '';
+          return;
+        }
+        if (pendingCellSaves.has(key)) {
+          handleSalaryChange(true);
+        }
+      });
+    });
+
+    // Enter -> move focus directly to the row below in same column
+    root.querySelectorAll('.msheet-input').forEach((inp) => {
+      inp.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        const isSalary = inp.classList.contains('msheet-input-salary');
+        const colInputs = [...root.querySelectorAll(isSalary ? '.msheet-input-salary' : '.msheet-input-breed')];
+        const idx = colInputs.indexOf(inp);
+        if (idx >= 0 && idx + 1 < colInputs.length) {
+          colInputs[idx + 1].focus();
+          colInputs[idx + 1].select?.();
+        } else {
+          inp.blur();
+        }
       });
     });
   }
@@ -543,13 +856,16 @@
     });
 
     document.getElementById('btn-logout').addEventListener('click', async () => {
+      await flushPendingCellSaves();
       await api('/api/auth/logout', { method: 'POST' });
       state.user = null;
+      state.monthlySheet = null;
       showAuth();
     });
 
     document.querySelectorAll('[data-tab]').forEach((btn) => {
       btn.addEventListener('click', async () => {
+        await flushPendingCellSaves();
         state.tab = btn.dataset.tab;
         syncTabButtons();
         if (state.tab === 'day') await loadDay();

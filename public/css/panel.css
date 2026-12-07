@@ -1864,3 +1864,43 @@ body.panel-page {
   }
 }
 
+/* Personal Groomer Monthly Sheet (1 master, full-width mobile, centered desktop) */
+.msheet-shell.is-personal {
+  width: 100%;
+  max-width: 820px;
+  margin: 0 auto;
+}
+
+.msheet-shell.is-personal .msheet-table {
+  width: 100%;
+  table-layout: fixed;
+}
+
+.msheet-shell.is-personal .msheet-date-cell,
+.msheet-shell.is-personal .msheet-sum-date {
+  width: 54px;
+  white-space: nowrap;
+  padding-left: 3px;
+  padding-right: 3px;
+}
+
+.msheet-shell.is-personal .msheet-input {
+  font-size: 0.82rem;
+  padding: 2px 8px;
+}
+
+.msheet-shell.is-personal .msheet-summary-row td {
+  padding: 5px 8px;
+  font-size: 0.82rem;
+}
+
+.msheet-shell.is-personal .msheet-summary-row td.msheet-sum-date {
+  padding: 4px 4px;
+  font-size: 0.72rem;
+}
+
+.msheet-shell.is-personal .msheet-sum-label {
+  font-size: 0.76rem;
+}
+
+

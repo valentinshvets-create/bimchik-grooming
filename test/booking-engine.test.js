@@ -434,4 +434,59 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
     assert.equal(day5Row0.isAutoBreed, false);
     assert.equal(day5Row0.salary, 1200);
   });
+
+  it('serves personal groomer monthly sheet strictly scoped to logged-in groomer and synced 1-to-1 with admin', async () => {
+    const gLogin = await req('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'viktoria', password: '1234' },
+    });
+    assert.equal(gLogin.status, 200);
+    const gCookie = gLogin.setCookie[0].split(';')[0];
+    const viktoriaId = gLogin.json.user.groomer_id;
+    assert.ok(viktoriaId && viktoriaId !== 1, 'Viktoria should have her own groomer_id != 1');
+
+    // Even if client passes ?groomerId=1, groomer only gets their own sheet
+    const gSheetRes = await req('/api/groomer/monthly-sheet?groomerId=1', { cookie: gCookie });
+    assert.equal(gSheetRes.status, 200);
+    assert.equal(gSheetRes.json.groomers.length, 1);
+    assert.equal(gSheetRes.json.groomers[0].id, viktoriaId);
+    assert.equal(gSheetRes.json.quickMonths.length, 3);
+
+    // Groomer edits a cell in +2 month (even if body tries to pass another groomerId, it writes strictly to viktoriaId)
+    const m2 = gSheetRes.json.quickMonths[2];
+    const putRes = await req('/api/groomer/monthly-sheet/cell', {
+      method: 'PUT',
+      cookie: gCookie,
+      body: { groomerId: 1, date: `${m2}-10`, slotIndex: 0, breedText: 'Шпіц власний', salary: 950 },
+    });
+    assert.equal(putRes.status, 200);
+    assert.equal(putRes.json.cell.groomerId, viktoriaId);
+
+    const putRes2 = await req('/api/groomer/monthly-sheet/cell', {
+      method: 'PUT',
+      cookie: gCookie,
+      body: { date: `${m2}-20`, slotIndex: 1, salary: 1050 },
+    });
+    assert.equal(putRes2.status, 200);
+
+    // Groomer sees exact totals (1-15 = 950, 16-end = 1050, month = 2000)
+    const gVerify = await req(`/api/groomer/monthly-sheet?month=${m2}`, { cookie: gCookie });
+    assert.equal(gVerify.status, 200);
+    assert.equal(gVerify.json.totals[viktoriaId].firstHalf, 950);
+    assert.equal(gVerify.json.totals[viktoriaId].secondHalf, 1050);
+    assert.equal(gVerify.json.totals[viktoriaId].monthTotal, 2000);
+
+    // Admin sees the exact same synced cell & totals for Viktoria
+    const aLogin = await req('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'admin', password: 'bimchik2026' },
+    });
+    const aCookie = aLogin.setCookie[0].split(';')[0];
+    const aSheet = await req(`/api/admin/monthly-sheet?month=${m2}`, { cookie: aCookie });
+    assert.equal(aSheet.status, 200);
+    assert.equal(aSheet.json.totals[viktoriaId].monthTotal, 2000);
+    const adminDay10 = aSheet.json.days.find((d) => d.day === 10).groomers[viktoriaId].rows[0];
+    assert.equal(adminDay10.breed, 'Шпіц власний');
+    assert.equal(adminDay10.salary, 950);
+  });
 });

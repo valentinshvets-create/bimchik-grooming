@@ -8,6 +8,7 @@ const {
   getGroomerShiftForDate,
   intervalsOverlap,
 } = require('../slots');
+const { buildMonthlySheet, upsertMonthlySheetCell } = require('../monthly-sheet');
 
 function createGroomerRouter(db) {
   const router = express.Router();
@@ -190,6 +191,30 @@ function createGroomerRouter(db) {
       }));
 
     res.json({ salons, weekly, overrides, blocks });
+  });
+
+  // Personal Monthly Schedule & Payroll Sheet (1-in-1 parity with admin sheet, strictly scoped to this groomer)
+  router.get('/monthly-sheet', (req, res) => {
+    const groomerId = resolveGroomerId(req);
+    if (!groomerId) return res.status(400).json({ error: 'Грумера не знайдено' });
+    const sheet = buildMonthlySheet(db, { monthQuery: req.query.month, groomerId });
+    res.json(sheet);
+  });
+
+  router.put('/monthly-sheet/cell', (req, res) => {
+    const groomerId = resolveGroomerId(req);
+    if (!groomerId) return res.status(400).json({ error: 'Грумера не знайдено' });
+    const b = req.body || {};
+    // Always enforce authenticated groomerId (ignore any groomerId sent by client for groomer role)
+    const result = upsertMonthlySheetCell(db, {
+      groomerId,
+      date: b.date,
+      slotIndex: b.slotIndex,
+      breedText: b.breedText,
+      salary: b.salary,
+    });
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.json({ ok: true, cell: result.cell });
   });
 
   router.patch('/bookings/:id', (req, res) => {
