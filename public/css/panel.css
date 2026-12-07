@@ -1260,3 +1260,607 @@ body.panel-page {
   opacity: 0.6;
   background: #f8fafc;
 }
+
+/* =========================================================
+   Monthly Schedule & Payroll Spreadsheet (.msheet-*)
+   ========================================================= */
+.msheet-shell {
+  background: var(--surface);
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  overflow: clip;
+}
+
+.msheet-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.msheet-month-nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+
+.msheet-nav-btn {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 1.5px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-700);
+  font-size: 1.1rem;
+  font-weight: 800;
+  display: inline-grid;
+  place-items: center;
+  transition: background 0.14s ease, color 0.14s ease, opacity 0.14s ease;
+}
+
+.msheet-nav-btn:hover:not(:disabled) {
+  background: var(--sky-50);
+  border-color: var(--sky-500);
+  color: var(--sky-700);
+}
+
+.msheet-nav-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.msheet-month-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: var(--sky-50);
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-pill);
+  padding: 3px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.msheet-month-pills::-webkit-scrollbar {
+  display: none;
+}
+
+.msheet-month-btn {
+  min-height: 32px;
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--ink-700);
+  white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.msheet-month-btn:hover:not(.active) {
+  background: var(--sky-100);
+  color: var(--sky-700);
+}
+
+.msheet-month-btn.active {
+  background: var(--sky-500);
+  color: #fff;
+  box-shadow: 0 3px 10px rgba(31, 162, 223, 0.28);
+}
+
+.msheet-status-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink-500);
+}
+
+@media (max-width: 899px) {
+  .msheet-toolbar {
+    padding: 10px 10px;
+    gap: 8px;
+  }
+  .msheet-month-nav {
+    width: 100%;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .msheet-nav-btn {
+    width: 30px;
+    height: 30px;
+    font-size: 1rem;
+  }
+  .msheet-month-btn {
+    min-height: 29px;
+    padding: 0 8px;
+    font-size: 0.73rem;
+  }
+  .msheet-status-meta {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+
+.msheet-grand-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: var(--radius-pill);
+  background: #142736;
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.msheet-save-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--mint-100);
+  color: var(--mint-600);
+  font-size: 0.74rem;
+  font-weight: 800;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.msheet-save-pill.visible {
+  opacity: 1;
+}
+
+.msheet-save-pill.saving {
+  background: var(--sky-100);
+  color: var(--sky-700);
+}
+
+/* Mobile 2-Master Swipe Pager Bar */
+.msheet-mobile-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--surface-tint);
+  border-bottom: 1px solid var(--line);
+}
+
+@media (min-width: 900px) {
+  .msheet-mobile-pager {
+    display: none;
+  }
+}
+
+.msheet-pager-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.msheet-pager-label {
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--ink-900);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.msheet-pager-dots {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.msheet-pager-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--line-strong);
+  transition: all 0.16s ease;
+}
+
+.msheet-pager-dot.active {
+  width: 20px;
+  border-radius: 99px;
+  background: var(--sky-500);
+}
+
+.msheet-hint-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 7px 14px;
+  background: #f8fcff;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.73rem;
+  font-weight: 600;
+  color: var(--ink-500);
+}
+
+.msheet-legend-items {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.msheet-swatch-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.msheet-swatch-box {
+  width: 13px;
+  height: 13px;
+  border-radius: 3px;
+  border: 1px solid rgba(20, 39, 54, 0.22);
+}
+
+.msheet-swatch-box.off {
+  background: #c5e3bd;
+}
+
+/* Table Container */
+.msheet-viewport {
+  position: relative;
+  overflow-x: auto;
+  max-height: 76dvh;
+  overflow-y: auto;
+  background: var(--surface);
+  touch-action: pan-y;
+}
+
+@media (max-width: 899px) {
+  .msheet-viewport {
+    overflow-x: clip;
+    overflow-y: visible;
+    max-height: none;
+  }
+}
+
+.msheet-swipe-inner {
+  will-change: transform;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.msheet-swipe-inner.is-dragging {
+  transition: none;
+}
+
+.msheet-swipe-inner.slide-from-right {
+  animation: gcalSlideFromRight 0.2s var(--ease);
+}
+
+.msheet-swipe-inner.slide-from-left {
+  animation: gcalSlideFromLeft 0.2s var(--ease);
+}
+
+.msheet-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.76rem;
+  color: var(--ink-900);
+}
+
+@media (max-width: 899px) {
+  .msheet-table {
+    table-layout: fixed;
+    width: 100%;
+  }
+}
+
+@media (min-width: 900px) {
+  .msheet-table {
+    table-layout: fixed;
+    width: max-content;
+    min-width: 100%;
+  }
+}
+
+/* Sticky Headers */
+.msheet-table thead th {
+  position: sticky;
+  z-index: 5;
+  text-align: center;
+  font-weight: 800;
+  border-bottom: 1.5px solid rgba(20, 39, 54, 0.22);
+  border-right: 1px solid rgba(20, 39, 54, 0.18);
+}
+
+.msheet-table thead tr.msheet-head-masters th {
+  top: 0;
+  height: 36px;
+  padding: 5px 6px;
+  font-size: 0.8rem;
+  color: #fff;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.22);
+}
+
+.msheet-table thead tr.msheet-head-masters th.msheet-corner {
+  left: 0;
+  z-index: 8;
+  background: #edf5fc;
+  color: var(--ink-700);
+  text-shadow: none;
+  font-size: 0.7rem;
+  border-right: 2px solid rgba(20, 39, 54, 0.28);
+}
+
+.msheet-table thead tr.msheet-head-sub th {
+  top: 36px;
+  height: 24px;
+  padding: 2px 4px;
+  font-size: 0.67rem;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  background: #f5faff;
+  color: var(--ink-600, #3b5569);
+  border-bottom: 2px solid rgba(20, 39, 54, 0.28);
+}
+
+.msheet-table thead tr.msheet-head-sub th.msheet-sub-date {
+  left: 0;
+  z-index: 8;
+  background: #edf5fc;
+  border-right: 2px solid rgba(20, 39, 54, 0.28);
+}
+
+@media (max-width: 899px) {
+  .msheet-table thead tr.msheet-head-masters th {
+    top: 58px;
+  }
+  .msheet-table thead tr.msheet-head-sub th {
+    top: 94px;
+  }
+}
+
+.msheet-table th.m-col-end,
+.msheet-table td.m-col-end {
+  border-right: 2px solid rgba(20, 39, 54, 0.32) !important;
+}
+
+/* Sticky Date Column */
+.msheet-date-cell {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  background: #ffffff;
+  border-right: 2px solid rgba(20, 39, 54, 0.28);
+  border-bottom: 2px solid rgba(20, 39, 54, 0.3);
+  text-align: center;
+  vertical-align: middle;
+  padding: 2px 3px;
+  width: 50px;
+}
+
+.msheet-date-cell.is-sunday {
+  background: #dff0db;
+}
+
+.msheet-date-cell.is-today {
+  background: #e1f1ff;
+}
+
+.msheet-date-dow {
+  display: block;
+  font-size: 0.66rem;
+  font-weight: 800;
+  color: var(--ink-500);
+  line-height: 1.1;
+}
+
+.msheet-date-num {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: var(--ink-900);
+  line-height: 1.25;
+}
+
+.msheet-date-cell.is-today .msheet-date-num {
+  color: #1a73e8;
+}
+
+/* Data Cells (4 rows per day) */
+.msheet-cell {
+  padding: 0;
+  border-bottom: 1px solid rgba(20, 39, 54, 0.13);
+  border-right: 1px solid rgba(20, 39, 54, 0.14);
+  height: 27px;
+  vertical-align: middle;
+  position: relative;
+}
+
+.msheet-row-last .msheet-cell {
+  border-bottom: 2px solid rgba(20, 39, 54, 0.3);
+}
+
+/* Working day = Master's own color tint */
+.msheet-cell.is-work {
+  background: var(--m-tint, #f0f8ff);
+}
+
+.msheet-cell.is-work.m-col-start {
+  box-shadow: inset 3px 0 0 var(--m-color, #1fa2df);
+}
+
+/* Day off = Soft Green (like Excel sheet) */
+.msheet-cell.is-off {
+  background: #c5e3bd;
+}
+
+.msheet-cell-inner {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  width: 100%;
+}
+
+.msheet-input {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  padding: 2px 5px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #142736;
+  outline: none;
+  border-radius: 0;
+}
+
+.msheet-input:focus {
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: inset 0 0 0 2px #1a73e8;
+  position: relative;
+  z-index: 2;
+}
+
+.msheet-input.is-auto {
+  color: #0b4a6e;
+}
+
+.msheet-input-salary {
+  text-align: right;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 5px;
+  -moz-appearance: textfield;
+}
+
+.msheet-input-salary::-webkit-outer-spin-button,
+.msheet-input-salary::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+/* Tiny salon / day-off cycle pill on Row 0 of each day */
+.msheet-shift-btn {
+  flex-shrink: 0;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 3px;
+  padding: 0 3px;
+  border-radius: 4px;
+  font-size: 0.62rem;
+  font-weight: 800;
+  line-height: 1;
+  display: inline-grid;
+  place-items: center;
+  color: #fff;
+  background: var(--m-color, #142736);
+  opacity: 0.85;
+  transition: opacity 0.14s ease, transform 0.12s ease;
+}
+
+.msheet-shift-btn:hover {
+  opacity: 1;
+  transform: scale(1.06);
+}
+
+.msheet-shift-btn.is-off {
+  background: rgba(25, 92, 39, 0.22);
+  color: #1c5b2a;
+}
+
+/* Payroll Subtotal & Monthly Total Rows */
+.msheet-summary-row td {
+  height: 36px;
+  padding: 4px 6px;
+  font-weight: 800;
+  font-size: 0.78rem;
+  border-right: 1px solid rgba(20, 39, 54, 0.2);
+}
+
+.msheet-summary-row.is-half td {
+  background: #dff1ff;
+  color: #0b4a6e;
+  border-top: 2px solid #1fa2df;
+  border-bottom: 2.5px solid #1fa2df;
+}
+
+.msheet-summary-row.is-half td.msheet-sum-date {
+  position: sticky;
+  left: 0;
+  z-index: 4;
+  background: #cde8ff;
+  border-right: 2px solid rgba(20, 39, 54, 0.3);
+  text-align: center;
+  font-size: 0.7rem;
+}
+
+.msheet-summary-row.is-month-total td {
+  background: #142736;
+  color: #ffffff;
+  border-top: 2px solid #0a6897;
+  border-bottom: 2px solid #142736;
+  font-size: 0.82rem;
+}
+
+.msheet-summary-row.is-month-total td.msheet-sum-date {
+  position: sticky;
+  left: 0;
+  z-index: 4;
+  background: #0d1c28;
+  border-right: 2px solid rgba(255, 255, 255, 0.25);
+  text-align: center;
+  font-size: 0.68rem;
+}
+
+.msheet-sum-label {
+  font-size: 0.7rem;
+  opacity: 0.88;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.msheet-sum-val {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (max-width: 899px) {
+  .msheet-date-cell {
+    width: 44px;
+    padding: 1px 2px;
+  }
+  .msheet-input {
+    font-size: 0.72rem;
+    padding: 1px 3px;
+  }
+  .msheet-input-salary {
+    padding: 1px 3px;
+  }
+  .msheet-summary-row td {
+    padding: 4px 3px;
+    font-size: 0.72rem;
+  }
+  .msheet-sum-label {
+    font-size: 0.64rem;
+  }
+}
+

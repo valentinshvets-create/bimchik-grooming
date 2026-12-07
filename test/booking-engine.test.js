@@ -286,4 +286,152 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
     assert.equal(patchRes.status, 200);
     assert.equal(patchRes.json.avatar_color, '#D81B60');
   });
+
+  it('serves monthly schedule & payroll sheet with 4 rows/day, auto-pulled past/today breeds, +2 month cap, and 1-15 / 16-end / total sums', async () => {
+    const aLogin = await req('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'admin', password: 'bimchik2026' },
+    });
+    assert.equal(aLogin.status, 200);
+    const aCookie = aLogin.setCookie[0].split(';')[0];
+
+    const sheetRes = await req('/api/admin/monthly-sheet', { cookie: aCookie });
+    assert.equal(sheetRes.status, 200);
+    const sheet = sheetRes.json;
+    assert.equal(sheet.days.length, sheet.daysInMonth);
+    assert.equal(sheet.quickMonths.length, 3);
+    assert.equal(sheet.quickMonths[0], sheet.currentMonth);
+    assert.equal(sheet.quickMonths[2], sheet.maxMonth);
+
+    // Every day has 4 rows per groomer, and salaries start empty (null)
+    const g0 = sheet.groomers[0];
+    for (const d of sheet.days) {
+      const gDay = d.groomers[g0.id];
+      assert.equal(gDay.rows.length, 4);
+      for (const r of gDay.rows) {
+        assert.equal(r.salary, null);
+      }
+    }
+
+    // Requesting far-future month (> +2 months) is clamped to maxMonth
+    const farFuture = await req('/api/admin/monthly-sheet?month=2035-12', { cookie: aCookie });
+    assert.equal(farFuture.status, 200);
+    assert.equal(farFuture.json.month, sheet.maxMonth);
+
+    // Create a booking for today and verify its breed auto-pulls while salary stays empty
+    const today = sheet.today;
+    const bkToday = await req('/api/admin/bookings', {
+      method: 'POST',
+      cookie: aCookie,
+      body: {
+        salonId: 1,
+        groomerId: g0.id,
+        date: today,
+        startTime: '10:00',
+        durationMin: 90,
+        breedName: 'Коргі',
+        petName: 'Рекс',
+        totalPrice: 1350,
+        clientName: 'Тест Таблиці',
+        clientPhone: '+380970001122',
+        force: true,
+      },
+    });
+    assert.equal(bkToday.status, 201);
+
+    // Create a future booking (+1 month day 10) and verify it does NOT auto-pull into future month
+    const nextMonth = sheet.quickMonths[1];
+    const futureDate = `${nextMonth}-10`;
+    const bkFuture = await req('/api/admin/bookings', {
+      method: 'POST',
+      cookie: aCookie,
+      body: {
+        salonId: 1,
+        groomerId: g0.id,
+        date: futureDate,
+        startTime: '11:00',
+        durationMin: 90,
+        breedName: 'Мальтіпу',
+        petName: 'Луна',
+        totalPrice: 1400,
+        clientName: 'Майбутній Клієнт',
+        clientPhone: '+380970003344',
+        force: true,
+      },
+    });
+    assert.equal(bkFuture.status, 201);
+
+    const curAfter = await req(`/api/admin/monthly-sheet?month=${sheet.currentMonth}`, { cookie: aCookie });
+    const todayObj = curAfter.json.days.find((d) => d.date === today);
+    const todayRows = todayObj.groomers[g0.id].rows;
+    assert.ok(
+      todayRows.some((r) => r.breed.includes('Коргі') && r.isAutoBreed === true && r.salary === null),
+      'Today booking breed should auto-pull while salary stays null'
+    );
+
+    const nextAfter = await req(`/api/admin/monthly-sheet?month=${nextMonth}`, { cookie: aCookie });
+    const futureDayObj = nextAfter.json.days.find((d) => d.date === futureDate);
+    assert.ok(
+      futureDayObj.groomers[g0.id].rows.every((r) => r.breed === '' && r.salary === null),
+      'Future booking should not auto-pull into future month'
+    );
+
+    // Enter manual salaries in days 1..15 and 16..end + manual breed edit on future month
+    const m = nextMonth;
+    assert.equal(
+      (await req('/api/admin/monthly-sheet/cell', {
+        method: 'PUT',
+        cookie: aCookie,
+        body: { groomerId: g0.id, date: `${m}-05`, slotIndex: 0, breedText: 'Йорк ручний', salary: 1200 },
+      })).status,
+      200
+    );
+    assert.equal(
+      (await req('/api/admin/monthly-sheet/cell', {
+        method: 'PUT',
+        cookie: aCookie,
+        body: { groomerId: g0.id, date: `${m}-15`, slotIndex: 2, salary: 850.5 },
+      })).status,
+      200
+    );
+    assert.equal(
+      (await req('/api/admin/monthly-sheet/cell', {
+        method: 'PUT',
+        cookie: aCookie,
+        body: { groomerId: g0.id, date: `${m}-16`, slotIndex: 1, salary: 1500 },
+      })).status,
+      200
+    );
+    assert.equal(
+      (await req('/api/admin/monthly-sheet/cell', {
+        method: 'PUT',
+        cookie: aCookie,
+        body: { groomerId: g0.id, date: `${m}-25`, slotIndex: 3, salary: 450 },
+      })).status,
+      200
+    );
+
+    // Invalid salary rejected with 400
+    assert.equal(
+      (await req('/api/admin/monthly-sheet/cell', {
+        method: 'PUT',
+        cookie: aCookie,
+        body: { groomerId: g0.id, date: `${m}-05`, slotIndex: 1, salary: -100 },
+      })).status,
+      400
+    );
+
+    // Verify exact automatic totals (1-15, 16-end, full month) and manual breed persistence
+    const verifyNext = await req(`/api/admin/monthly-sheet?month=${m}`, { cookie: aCookie });
+    assert.equal(verifyNext.status, 200);
+    const t = verifyNext.json.totals[g0.id];
+    assert.equal(t.firstHalf, 2050.5);
+    assert.equal(t.secondHalf, 1950);
+    assert.equal(t.monthTotal, 4000.5);
+
+    const day5Row0 = verifyNext.json.days.find((d) => d.day === 5).groomers[g0.id].rows[0];
+    assert.equal(day5Row0.breed, 'Йорк ручний');
+    assert.equal(day5Row0.isAutoBreed, false);
+    assert.equal(day5Row0.salary, 1200);
+  });
 });

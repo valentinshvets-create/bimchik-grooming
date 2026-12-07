@@ -148,10 +148,22 @@ function initDb() {
       updated_at TEXT DEFAULT CURRENT_TIMESTAMP
     );
 
+    CREATE TABLE IF NOT EXISTS monthly_sheet_cells (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      groomer_id INTEGER NOT NULL REFERENCES groomers(id) ON DELETE CASCADE,
+      date TEXT NOT NULL,
+      slot_index INTEGER NOT NULL CHECK(slot_index BETWEEN 0 AND 3),
+      breed_text TEXT,
+      salary REAL,
+      updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(groomer_id, date, slot_index)
+    );
+
     CREATE INDEX IF NOT EXISTS idx_bookings_date_salon ON bookings(date, salon_id);
     CREATE INDEX IF NOT EXISTS idx_bookings_groomer_date ON bookings(groomer_id, date);
     CREATE INDEX IF NOT EXISTS idx_bookings_phone ON bookings(client_phone);
     CREATE INDEX IF NOT EXISTS idx_time_blocks_groomer_date ON time_blocks(groomer_id, date);
+    CREATE INDEX IF NOT EXISTS idx_monthly_sheet_date ON monthly_sheet_cells(date);
   `);
 
   seedIfEmpty(db);
@@ -160,20 +172,22 @@ function initDb() {
 }
 
 function migrateDistinctGroomerColors(db) {
-  // Upgrade legacy all-blue seed defaults on existing production DBs without overriding custom admin choices
-  const legacyToDistinct = [
-    ['marina', '#1C9AD6', '#0F9D58'],
-    ['viktoria', '#2BB3C0', '#F4511E'],
-    ['kateryna', '#4B8DF8', '#3F51B5'],
-    ['alina', '#3DB4E5', '#E09F00'],
-    ['sofia', '#0E8BC9', '#8E24AA'],
-    ['daryna', '#5BA4CF', '#546E7A'],
+  // Ensure distinct non-green default colors so working days never blend with green days-off
+  const migrations = [
+    ['marina', ['#1C9AD6', '#0F9D58'], '#D81B60'],
+    ['viktoria', ['#2BB3C0'], '#F4511E'],
+    ['kateryna', ['#4B8DF8'], '#3F51B5'],
+    ['alina', ['#3DB4E5'], '#E09F00'],
+    ['sofia', ['#0E8BC9'], '#8E24AA'],
+    ['daryna', ['#5BA4CF', '#546E7A'], '#0288D1'],
   ];
   const stmt = db.prepare(
     'UPDATE groomers SET avatar_color = ? WHERE slug = ? AND upper(avatar_color) = upper(?)'
   );
-  for (const [slug, oldColor, newColor] of legacyToDistinct) {
-    stmt.run(newColor, slug, oldColor);
+  for (const [slug, oldColors, newColor] of migrations) {
+    for (const oldColor of oldColors) {
+      stmt.run(newColor, slug, oldColor);
+    }
   }
 }
 
@@ -239,7 +253,7 @@ function seedIfEmpty(db) {
       0,
       1,
       s1,
-      '#0F9D58',
+      '#D81B60',
       '@semenovaa.m',
       1
     ).lastInsertRowid;
@@ -314,7 +328,7 @@ function seedIfEmpty(db) {
       1,
       1,
       s2,
-      '#546E7A',
+      '#0288D1',
       '@bimchik.ua',
       6
     ).lastInsertRowid;

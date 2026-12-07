@@ -281,6 +281,210 @@ function createAdminRouter(db) {
     });
   });
 
+  // Monthly Schedule & Payroll Sheet (4 rows/day per groomer, auto-pulls past & today breeds, manual editable cells, 1-15 / 16-end / total sums)
+  router.get('/monthly-sheet', (req, res) => {
+    const { date: today } = getKyivNow();
+    const [todayYear, todayMonth] = today.split('-').map(Number);
+
+    const addMonths = (y, m, offset) => {
+      const dt = new Date(Date.UTC(y, m - 1 + offset, 1, 12, 0, 0));
+      return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
+    };
+
+    const currentMonth = `${todayYear}-${String(todayMonth).padStart(2, '0')}`;
+    const maxMonth = addMonths(todayYear, todayMonth, 2);
+
+    let monthStr = /^\d{4}-\d{2}$/.test(String(req.query.month || ''))
+      ? String(req.query.month)
+      : currentMonth;
+    if (monthStr > maxMonth) monthStr = maxMonth;
+
+    const [year, month] = monthStr.split('-').map(Number);
+    const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const startDate = `${monthStr}-01`;
+    const endDate = `${monthStr}-${String(daysInMonth).padStart(2, '0')}`;
+
+    const salons = db.prepare('SELECT * FROM salons ORDER BY id ASC').all();
+    const salonNumById = new Map(salons.map((s, idx) => [s.id, idx + 1]));
+    const groomers = db
+      .prepare('SELECT * FROM groomers WHERE active = 1 ORDER BY sort_order ASC, id ASC')
+      .all();
+
+    // Auto-pull breeds ONLY from past & current-day active bookings (date <= today)
+    const bookingCutoff = endDate < today ? endDate : today;
+    const monthBookings =
+      startDate <= today
+        ? db
+            .prepare(
+              `SELECT id, groomer_id, date, start_min, breed_name, pet_name, status
+               FROM bookings
+               WHERE date >= ? AND date <= ? AND status NOT IN ('cancelled', 'no_show')
+               ORDER BY date ASC, start_min ASC, id ASC`
+            )
+            .all(startDate, bookingCutoff)
+        : [];
+
+    const bookingsByGroomerDate = new Map();
+    for (const bk of monthBookings) {
+      const key = `${bk.groomer_id}|${bk.date}`;
+      if (!bookingsByGroomerDate.has(key)) bookingsByGroomerDate.set(key, []);
+      bookingsByGroomerDate.get(key).push(bk);
+    }
+
+    // Fetch all manually saved overrides/salaries for this month
+    const savedCells = db
+      .prepare(
+        `SELECT groomer_id, date, slot_index, breed_text, salary
+         FROM monthly_sheet_cells
+         WHERE date >= ? AND date <= ?`
+      )
+      .all(startDate, endDate);
+
+    const cellMap = new Map();
+    for (const c of savedCells) {
+      cellMap.set(`${c.groomer_id}|${c.date}|${c.slot_index}`, c);
+    }
+
+    const totals = {};
+    for (const g of groomers) {
+      totals[g.id] = { firstHalf: 0, secondHalf: 0, monthTotal: 0 };
+    }
+
+    const days = [];
+    for (let dayNum = 1; dayNum <= daysInMonth; dayNum++) {
+      const dateStr = `${monthStr}-${String(dayNum).padStart(2, '0')}`;
+      const isPastOrToday = dateStr <= today;
+      const groomerDays = {};
+
+      for (const g of groomers) {
+        const shift = getGroomerShiftForDate(db, g.id, dateStr);
+        const dayBookings = isPastOrToday
+          ? bookingsByGroomerDate.get(`${g.id}|${dateStr}`) || []
+          : [];
+
+        const rows = [];
+        for (let slot = 0; slot < 4; slot++) {
+          const saved = cellMap.get(`${g.id}|${dateStr}|${slot}`);
+          const autoBk = dayBookings[slot] || null;
+          const autoBreed = autoBk
+            ? autoBk.pet_name
+              ? `${autoBk.breed_name} (${autoBk.pet_name})`
+              : autoBk.breed_name
+            : '';
+
+          const hasManualBreed = saved && saved.breed_text !== null && saved.breed_text !== undefined;
+          const breed = hasManualBreed ? saved.breed_text : autoBreed;
+          const isAutoBreed = !hasManualBreed && Boolean(autoBreed);
+
+          const salaryVal =
+            saved && saved.salary !== null && saved.salary !== undefined && Number.isFinite(Number(saved.salary))
+              ? Number(saved.salary)
+              : null;
+
+          if (salaryVal !== null) {
+            if (dayNum <= 15) totals[g.id].firstHalf += salaryVal;
+            else totals[g.id].secondHalf += salaryVal;
+            totals[g.id].monthTotal += salaryVal;
+          }
+
+          rows.push({
+            slotIndex: slot,
+            breed,
+            isAutoBreed,
+            salary: salaryVal,
+          });
+        }
+
+        groomerDays[g.id] = {
+          isWorking: Boolean(shift),
+          salonId: shift ? shift.salon_id : null,
+          salonNum: shift ? salonNumById.get(shift.salon_id) || null : null,
+          shiftText: shift ? `${minutesToTime(shift.start_min)}–${minutesToTime(shift.end_min)}` : '',
+          rows,
+        };
+      }
+
+      days.push({
+        day: dayNum,
+        date: dateStr,
+        dayOfWeek: getDayOfWeek(dateStr),
+        isToday: dateStr === today,
+        isPastOrToday,
+        groomers: groomerDays,
+      });
+    }
+
+    res.json({
+      month: monthStr,
+      currentMonth,
+      maxMonth,
+      quickMonths: [
+        currentMonth,
+        addMonths(todayYear, todayMonth, 1),
+        maxMonth,
+      ],
+      today,
+      daysInMonth,
+      salons,
+      groomers,
+      days,
+      totals,
+    });
+  });
+
+  router.put('/monthly-sheet/cell', (req, res) => {
+    const b = req.body || {};
+    const groomerId = Number(b.groomerId);
+    const dateStr = String(b.date || '');
+    const slotIndex = Number(b.slotIndex);
+
+    if (!groomerId || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr) || !Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex > 3) {
+      return res.status(400).json({ error: 'Невірні параметри комірки' });
+    }
+
+    const existing = db
+      .prepare('SELECT breed_text, salary FROM monthly_sheet_cells WHERE groomer_id = ? AND date = ? AND slot_index = ?')
+      .get(groomerId, dateStr, slotIndex);
+
+    let nextBreed = existing ? existing.breed_text : null;
+    if (b.breedText !== undefined) {
+      nextBreed = b.breedText === null ? null : String(b.breedText).slice(0, 120);
+    }
+
+    let nextSalary = existing ? existing.salary : null;
+    if (b.salary !== undefined) {
+      if (b.salary === '' || b.salary === null) {
+        nextSalary = null;
+      } else {
+        const parsed = Number(String(b.salary).replace(',', '.').replace(/\s+/g, ''));
+        if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1000000) {
+          return res.status(400).json({ error: 'Введіть коректну числову суму зарплати' });
+        }
+        nextSalary = Math.round(parsed * 100) / 100;
+      }
+    }
+
+    db.prepare(
+      `INSERT INTO monthly_sheet_cells (groomer_id, date, slot_index, breed_text, salary, updated_at)
+       VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+       ON CONFLICT(groomer_id, date, slot_index) DO UPDATE SET
+         breed_text = excluded.breed_text,
+         salary = excluded.salary,
+         updated_at = CURRENT_TIMESTAMP`
+    ).run(groomerId, dateStr, slotIndex, nextBreed, nextSalary);
+
+    res.json({
+      ok: true,
+      cell: {
+        groomerId,
+        date: dateStr,
+        slotIndex,
+        breedText: nextBreed,
+        salary: nextSalary,
+      },
+    });
+  });
+
   router.get('/bookings', (req, res) => {
     const params = [];
     const where = [];
