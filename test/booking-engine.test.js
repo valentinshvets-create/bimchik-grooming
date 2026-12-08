@@ -87,7 +87,17 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
     assert.ok(!serviceNames.includes('Чистка + тримінг вушок'));
     assert.ok(serviceNames.includes('Фарбування вушок'));
 
-    for (const p of ['/', '/school', '/groomer', '/admin', '/favicon.svg', '/robots.txt', '/sitemap.xml']) {
+    for (const p of [
+      '/',
+      '/school',
+      '/groomer',
+      '/admin',
+      '/favicon.svg',
+      '/robots.txt',
+      '/sitemap.xml',
+      '/images/logo-head.png',
+      '/images/logo-wordmark.png',
+    ]) {
       const r = await req(p);
       assert.equal(r.status, 200, `Expected 200 for ${p}`);
     }

@@ -4,7 +4,7 @@
   async function initSchoolPage() {
     const headerBrand = document.getElementById('header-brand');
     if (headerBrand) {
-      headerBrand.innerHTML = brandLogoHtml('Школа грумінгу · Дніпро');
+      headerBrand.innerHTML = brandLogoHtml('');
     }
 
     const footerBrand = document.getElementById('footer-brand');

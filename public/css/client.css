@@ -38,23 +38,26 @@ body.client-page {
 .header-inner {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
   gap: 12px;
   min-height: 64px;
+  padding-top: 4px;
+  padding-bottom: 4px;
 }
 
-.header-brand-center {
+.header-brand {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
+  flex-shrink: 0;
 }
 
-.header-brand-center .brand-lockup,
+.header-brand .brand-lockup,
 .footer-brand-center .brand-lockup {
   text-align: left;
 }
 
-.header-brand-center .brand-sub,
+.header-brand .brand-sub,
 .footer-brand-center .brand-sub {
   max-width: none;
 }
@@ -62,8 +65,8 @@ body.client-page {
 .desktop-nav {
   display: none;
   align-items: center;
-  gap: 12px;
-  font-size: 0.8rem;
+  gap: 14px;
+  font-size: 0.82rem;
   font-weight: 700;
   color: var(--ink-700);
   white-space: nowrap;
@@ -125,18 +128,19 @@ body.client-page {
 @media (min-width: 861px) {
   .header-inner {
     display: grid;
-    grid-template-columns: 1fr auto 1fr;
+    grid-template-columns: auto 1fr auto;
     align-items: center;
-    gap: 12px;
+    gap: 16px;
+    min-height: 68px;
+  }
+  .header-brand {
+    justify-self: start;
   }
   .desktop-nav {
     display: flex;
-    justify-self: start;
-    gap: 10px;
-    font-size: 0.78rem;
-  }
-  .header-brand-center {
     justify-self: center;
+    gap: 12px;
+    font-size: 0.82rem;
   }
   .header-actions {
     display: flex;
@@ -151,8 +155,8 @@ body.client-page {
 
 @media (min-width: 1080px) {
   .desktop-nav {
-    gap: 18px;
-    font-size: 0.87rem;
+    gap: 20px;
+    font-size: 0.88rem;
   }
 }
 

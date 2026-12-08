@@ -145,7 +145,7 @@
 
   // --- Initial Render ---
   async function init() {
-    document.getElementById('header-brand').innerHTML = brandLogoHtml('Грумінг & Навчання · Дніпро');
+    document.getElementById('header-brand').innerHTML = brandLogoHtml('');
     document.getElementById('footer-brand').innerHTML = brandLogoHtml('Дві локації в центрі Дніпра 🇺🇦');
 
     bindGlobalEvents();

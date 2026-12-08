@@ -387,42 +387,46 @@ a {
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-/* Brand SVG Logo */
+/* Brand Logo (Separated Dog Head + BIMCHIK Wordmark) */
 .brand-lockup {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
-}
-
-.brand-mark {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: var(--surface);
-  border: 2px solid var(--sky-200);
-  display: grid;
-  place-items: center;
-  box-shadow: var(--shadow-xs);
   flex-shrink: 0;
 }
 
-.brand-wordmark {
-  display: inline-flex;
-  align-items: center;
-  font-weight: 800;
-  font-size: 1.08rem;
-  letter-spacing: 0.03em;
-  line-height: 1;
+.brand-head-img {
+  height: 44px;
+  width: auto;
+  flex-shrink: 0;
+  display: block;
+  object-fit: contain;
 }
 
-.brand-wordmark .bim { color: var(--sky-500); }
-.brand-wordmark .ch, .brand-wordmark .k { color: var(--ink-900); }
-.brand-wordmark .scissors-i {
+.brand-text-stack {
   display: inline-flex;
-  align-items: center;
-  margin: 0 -1px;
-  color: var(--sky-500);
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  min-width: 0;
+}
+
+.brand-wordmark-img {
+  height: 36px;
+  width: auto;
+  display: block;
+  object-fit: contain;
+  margin-top: -2px;
+}
+
+.brand-lockup.has-sub .brand-head-img {
+  height: 42px;
+}
+
+.brand-lockup.has-sub .brand-wordmark-img {
+  height: 28px;
+  margin-top: -1px;
 }
 
 .brand-sub {
@@ -435,12 +439,31 @@ a {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 155px;
+  max-width: 170px;
 }
 
 @media (min-width: 480px) {
   .brand-sub {
     max-width: none;
+  }
+}
+
+@media (min-width: 861px) {
+  .brand-lockup {
+    gap: 11px;
+  }
+  .brand-head-img {
+    height: 48px;
+  }
+  .brand-wordmark-img {
+    height: 39px;
+    margin-top: -2px;
+  }
+  .brand-lockup.has-sub .brand-head-img {
+    height: 46px;
+  }
+  .brand-lockup.has-sub .brand-wordmark-img {
+    height: 30px;
   }
 }
 

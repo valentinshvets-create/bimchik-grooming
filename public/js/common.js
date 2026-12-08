@@ -31,34 +31,12 @@ window.Bimchik = (() => {
       .replace(/'/g, '&#39;');
   }
 
-  function brandLogoHtml(subText = 'Грумінг & Навчання · Дніпро') {
+  function brandLogoHtml(subText = '') {
     return `
-      <span class="brand-lockup">
-        <span class="brand-mark" aria-hidden="true">
-          <svg width="26" height="26" viewBox="0 0 36 36" fill="none">
-            <path d="M10 15C10 10.5 13.6 7 18 7C22.4 7 26 10.5 26 15V19C26 23 22.5 26 18 26C13.5 26 10 23 10 19V15Z" fill="#142736"/>
-            <path d="M8.5 11.5C6.2 12.2 5 15 6 17.5C6.8 19.3 8.8 19.5 10 18.2V12.5C9.5 11.8 9 11.3 8.5 11.5Z" fill="#142736"/>
-            <path d="M27.5 11.5C29.8 12.2 31 15 30 17.5C29.2 19.3 27.2 19.5 26 18.2V12.5C26.5 11.8 27 11.3 27.5 11.5Z" fill="#142736"/>
-            <ellipse cx="18" cy="18.2" rx="6.2" ry="5.5" fill="#FFFFFF"/>
-            <circle cx="15.2" cy="15.6" r="1.35" fill="#142736"/>
-            <circle cx="20.8" cy="15.6" r="1.35" fill="#142736"/>
-            <ellipse cx="18" cy="18.4" rx="1.9" ry="1.3" fill="#142736"/>
-            <path d="M16.2 20.4C17 21.4 19 21.4 19.8 20.4" stroke="#142736" stroke-width="1.3" stroke-linecap="round"/>
-            <path d="M11.5 24.2L18 30.8L24.5 24.2C22.6 25.4 20.4 26 18 26C15.6 26 13.4 25.4 11.5 24.2Z" fill="#1FA2DF"/>
-          </svg>
-        </span>
-        <span>
-          <span class="brand-wordmark">
-            <span class="bim">BIM</span><span class="ch">CH</span><span class="scissors-i" aria-label="I">
-              <svg width="14" height="19" viewBox="0 0 18 24" fill="none">
-                <circle cx="5.2" cy="19.2" r="3.1" stroke="#1FA2DF" stroke-width="2.1"/>
-                <circle cx="12.8" cy="19.2" r="3.1" stroke="#1FA2DF" stroke-width="2.1"/>
-                <path d="M6.8 16.5L13.2 2.5" stroke="#1FA2DF" stroke-width="2.2" stroke-linecap="round"/>
-                <path d="M11.2 16.5L4.8 2.5" stroke="#1FA2DF" stroke-width="2.2" stroke-linecap="round"/>
-                <circle cx="9" cy="11.2" r="1.2" fill="#142736"/>
-              </svg>
-            </span><span class="k">K</span>
-          </span>
+      <span class="brand-lockup${subText ? ' has-sub' : ''}">
+        <img src="/images/logo-head.png" alt="" class="brand-head-img" width="166" height="200" aria-hidden="true" />
+        <span class="brand-text-stack">
+          <img src="/images/logo-wordmark.png" alt="BIMCHIK" class="brand-wordmark-img" width="436" height="160" />
           ${subText ? `<span class="brand-sub">${escapeHtml(subText)}</span>` : ''}
         </span>
       </span>
