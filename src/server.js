@@ -44,6 +44,10 @@ app.use('/images', express.static(path.join(PUBLIC_DIR, 'images'), { maxAge: '1d
 app.use(express.static(PUBLIC_DIR, { maxAge: 0, etag: true, lastModified: true }));
 
 // Clean page routes
+app.get('/school', (req, res) => {
+  res.sendFile(path.join(PUBLIC_DIR, 'school.html'));
+});
+
 app.get('/groomer', (req, res) => {
   res.sendFile(path.join(PUBLIC_DIR, 'groomer.html'));
 });

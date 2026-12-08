@@ -184,6 +184,7 @@ function initDb() {
   migrateBookingsSchema(db);
   migrateGroomersSchema(db);
   seedIfEmpty(db);
+  migrateServicesCatalog(db);
   migrateDistinctGroomerColors(db);
   return db;
 }
@@ -229,6 +230,42 @@ function migrateDistinctGroomerColors(db) {
   for (const [slug, oldColors, newColor] of migrations) {
     for (const oldColor of oldColors) {
       stmt.run(newColor, slug, oldColor);
+    }
+  }
+}
+
+function migrateServicesCatalog(db) {
+  // Remove retired extra services ("Чистка вушок", "Чистка + тримінг вушок") safely on existing DBs
+  const removedNames = new Set(['чистка вушок', 'чистка + тримінг вушок', 'чистка+тримінг вушок']);
+  const extraServices = db
+    .prepare("SELECT id, breed_name FROM services WHERE category = 'extra'")
+    .all();
+
+  const idsToRemove = extraServices
+    .filter((s) => removedNames.has(String(s.breed_name || '').trim().toLowerCase().replace(/\s+/g, ' ')))
+    .map((s) => s.id);
+
+  if (idsToRemove.length) {
+    const detachBooking = db.prepare('UPDATE bookings SET service_id = NULL WHERE service_id = ?');
+    const deleteService = db.prepare('DELETE FROM services WHERE id = ?');
+    for (const id of idsToRemove) {
+      detachBooking.run(id);
+      deleteService.run(id);
+    }
+  }
+
+  // Update legacy kitten -20% wording in cat service descriptions
+  const catServices = db
+    .prepare("SELECT id, description FROM services WHERE category = 'cat'")
+    .all();
+  const updateDesc = db.prepare('UPDATE services SET description = ? WHERE id = ?');
+  for (const s of catServices) {
+    if (s.description && s.description.includes('Для кошенят знижка від -20%')) {
+      const nextDesc = s.description.replace(
+        /Для кошенят знижка від -20%\.?/g,
+        'Для малюків до 4 місяців діє знижка 25% (узгоджується з майстром).'
+      );
+      updateDesc.run(nextDesc, s.id);
     }
   }
 }
@@ -610,7 +647,7 @@ function seedIfEmpty(db) {
     }
 
     // 5D. Грумінг для котів — Screenshot 213125
-    const catDesc = 'Вичісування, знежирення шерсті, купання, сушка, гігієнічний догляд, підрізання кігтів, чистка вушок, повторне вичісування. Для кошенят знижка від -20%.';
+    const catDesc = 'Вичісування, знежирення шерсті, купання, сушка, гігієнічний догляд, підрізання кігтів, чистка вушок, повторне вичісування. Для малюків до 4 місяців діє знижка 25% (узгоджується з майстром).';
     const catRows = [
       ['Короткошерсті котики', 'до 5 кг', 750, 1100, 1200, 120],
       ['Короткошерсті котики', 'від 5 кг', 800, 1200, 1300, 120],
@@ -648,8 +685,6 @@ function seedIfEmpty(db) {
     const extraRows = [
       ['Додаткові послуги', 'any', 'Підрізання кігтів', 'мала порода', 'Акуратне підрізання та підпилювання кігтів без стресу', 200, null, 0, 0, 30],
       ['Додаткові послуги', 'any', 'Підрізання кігтів', 'велика порода', 'Акуратне підрізання та підпилювання кігтів', 250, null, 0, 0, 30],
-      ['Додаткові послуги', 'any', 'Чистка вушок', '', 'Делікатна гігієнічна чистка вушних раковин', 100, null, 0, 1, 15],
-      ['Додаткові послуги', 'dog', 'Чистка + тримінг вушок', '', 'Очищення та акуратне видалення зайвої шерсті у вушках', 150, null, 0, 1, 15],
       ['Додаткові послуги', 'dog', 'Гігієнічна чистка зубів', 'окремо або до комплексу', 'Освіження дихання та видалення мʼякого нальоту', 150, null, 0, 1, 15],
       ['Додаткові послуги', 'dog', 'Купання без додаткових процедур', 'до 4 кг / 4–8 кг / 8+', 'Професійний шампунь, маска за типом шерсті та сушка феном', 800, 1100, 1, 0, 60],
       ['Фарбування', 'dog', 'Фарбування хвостика', '', 'Безпечна професійна фарба для тварин', 200, null, 0, 1, 15],
@@ -757,4 +792,4 @@ function seedIfEmpty(db) {
   }
 }
 
-module.exports = { initDb, DB_PATH };
+module.exports = { initDb, DB_PATH, migrateServicesCatalog };

@@ -1,0 +1,653 @@
+/* BIMCHIK Grooming School — Editorial Sky-Blue Studio Layout */
+
+.school-page {
+  background: linear-gradient(180deg, #e7f6ff 0%, #f5fbff 32%, #f4faff 100%);
+  padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 18px);
+}
+
+@media (min-width: 861px) {
+  .school-page {
+    padding-bottom: 0;
+  }
+}
+
+/* Header adjustments for /school */
+.school-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--sky-700);
+}
+
+.btn-ig {
+  background: var(--surface);
+  color: #b42b77;
+  border: 1.5px solid rgba(193, 53, 132, 0.28);
+  box-shadow: var(--shadow-xs);
+}
+
+.btn-ig:hover:not(:disabled) {
+  background: #fdf2f8;
+  border-color: #c13584;
+  color: #9b2265;
+}
+
+.btn-ig-on-dark {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  border: 1.5px solid rgba(255, 255, 255, 0.34);
+  backdrop-filter: blur(8px);
+}
+
+.btn-ig-on-dark:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.24);
+  border-color: rgba(255, 255, 255, 0.65);
+}
+
+.btn-phone-on-dark {
+  background: #ffffff;
+  color: var(--ink-900);
+  box-shadow: 0 10px 26px rgba(10, 35, 56, 0.22);
+}
+
+.btn-phone-on-dark:hover:not(:disabled) {
+  background: var(--sky-50);
+  color: var(--sky-700);
+}
+
+/* Mobile Back Bar */
+.school-mobile-crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--sky-700);
+  margin-bottom: 12px;
+}
+
+@media (min-width: 861px) {
+  .school-mobile-crumb {
+    display: none;
+  }
+}
+
+/* School Hero */
+.school-hero {
+  padding: 20px 0 28px;
+}
+
+@media (min-width: 861px) {
+  .school-hero {
+    padding: 42px 0 48px;
+  }
+}
+
+.school-hero-grid {
+  display: grid;
+  gap: 24px;
+  align-items: center;
+}
+
+@media (min-width: 861px) {
+  .school-hero-grid {
+    grid-template-columns: 1.08fr 0.92fr;
+    gap: 44px;
+  }
+}
+
+.school-greeting-note {
+  margin: 0 0 18px;
+  padding: 13px 16px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid var(--line);
+  border-left: 3.5px solid var(--sky-500);
+  color: var(--ink-700);
+  font-size: 0.94rem;
+  line-height: 1.55;
+  max-width: 52ch;
+  box-shadow: var(--shadow-xs);
+}
+
+.school-greeting-note strong {
+  color: var(--ink-900);
+}
+
+.school-hero-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-top: 22px;
+}
+
+.school-stat {
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: 12px 12px;
+  box-shadow: var(--shadow-xs);
+}
+
+.school-stat strong {
+  display: block;
+  font-size: clamp(1.05rem, 2.8vw, 1.32rem);
+  font-weight: 800;
+  color: var(--ink-900);
+  line-height: 1.15;
+}
+
+.school-stat span {
+  display: block;
+  margin-top: 3px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--ink-500);
+  line-height: 1.3;
+}
+
+.school-hero-visual .hero-photo-frame {
+  aspect-ratio: 4 / 3;
+}
+
+.school-hero-card-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 11px;
+  border-radius: var(--radius-pill);
+  background: var(--sky-100);
+  color: var(--sky-700);
+  font-size: 0.75rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+/* Courses Grid */
+.courses-grid {
+  display: grid;
+  gap: 20px;
+  align-items: stretch;
+}
+
+@media (min-width: 880px) {
+  .courses-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 24px;
+  }
+}
+
+.course-card {
+  position: relative;
+  background: var(--surface);
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-xl);
+  padding: 22px 18px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+@media (min-width: 768px) {
+  .course-card {
+    padding: 28px 28px;
+  }
+}
+
+.course-card.is-featured {
+  border-color: var(--sky-400);
+  background: linear-gradient(180deg, #ffffff 0%, #f7fcff 100%);
+  box-shadow: 0 16px 40px rgba(31, 162, 223, 0.13);
+}
+
+.course-card-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.course-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.course-badge-accent {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 11px;
+  border-radius: var(--radius-pill);
+  background: var(--ink-900);
+  color: #ffffff;
+  font-size: 0.73rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.course-title {
+  margin: 2px 0 0;
+  font-family: var(--font-serif);
+  font-weight: 700;
+  font-size: clamp(1.8rem, 4vw, 2.3rem);
+  line-height: 1.06;
+  color: var(--ink-900);
+}
+
+.course-subtitle {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--sky-700);
+}
+
+.course-schedule-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--sky-50);
+  border: 1px solid var(--line);
+}
+
+.course-schedule-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ink-700);
+}
+
+.course-schedule-pill + .course-schedule-pill::before {
+  content: '·';
+  color: var(--ink-300);
+  margin-right: 2px;
+}
+
+.course-block-label {
+  margin: 0 0 8px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-500);
+}
+
+.course-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.course-list li {
+  position: relative;
+  padding-left: 24px;
+  font-size: 0.9rem;
+  color: var(--ink-700);
+  line-height: 1.48;
+}
+
+.course-list li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 5px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--sky-100);
+  border: 1.5px solid var(--sky-500);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 6.2L5.1 8.3L9.2 3.8' stroke='%230a6897' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-size: 11px 11px;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.course-list li strong {
+  color: var(--ink-900);
+}
+
+.course-outcome {
+  margin: 0;
+  padding: 13px 15px;
+  border-radius: var(--radius-md);
+  background: var(--surface-tint);
+  border: 1px solid var(--line);
+  font-size: 0.87rem;
+  color: var(--ink-700);
+  line-height: 1.52;
+}
+
+.course-kit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.kit-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--sky-50);
+  border: 1px solid var(--line);
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--ink-900);
+}
+
+.kit-chip.is-highlight {
+  background: var(--mint-100);
+  border-color: rgba(15, 157, 104, 0.22);
+  color: var(--mint-600);
+}
+
+.course-pricing {
+  margin-top: auto;
+  padding-top: 16px;
+  border-top: 1.5px dotted rgba(20, 39, 54, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.course-price-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.course-price-box {
+  padding: 12px 13px;
+  border-radius: var(--radius-md);
+  background: var(--sky-50);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.course-price-box.is-primary-price {
+  background: #e9f6ff;
+  border-color: var(--sky-300);
+}
+
+.course-price-box small {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ink-500);
+}
+
+.course-price-box strong {
+  font-size: clamp(1.08rem, 3.2vw, 1.32rem);
+  font-weight: 800;
+  color: var(--ink-900);
+  letter-spacing: -0.02em;
+}
+
+.course-card-actions {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+@media (min-width: 480px) {
+  .course-card-actions {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* Signature Sky-Blue Comparison Sheet */
+.compare-table-wrap {
+  background: rgba(255, 255, 255, 0.92);
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  overflow: hidden;
+}
+
+.compare-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+}
+
+.compare-table th,
+.compare-table td {
+  padding: 12px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+}
+
+.compare-table thead th {
+  background: var(--sky-50);
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-700);
+}
+
+.compare-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.compare-table th:first-child,
+.compare-table td:first-child {
+  font-weight: 700;
+  color: var(--ink-900);
+  width: 28%;
+}
+
+.compare-table th:nth-child(2),
+.compare-table td:nth-child(2),
+.compare-table th:nth-child(3),
+.compare-table td:nth-child(3) {
+  width: 36%;
+  color: var(--ink-700);
+}
+
+.compare-table .is-yes {
+  color: var(--mint-600);
+  font-weight: 800;
+}
+
+.compare-table .is-dash {
+  color: var(--ink-400);
+}
+
+@media (max-width: 600px) {
+  .compare-table {
+    font-size: 0.75rem;
+    line-height: 1.38;
+  }
+  .compare-table thead th {
+    font-size: 0.68rem;
+    letter-spacing: 0.02em;
+  }
+  .compare-table th,
+  .compare-table td {
+    padding: 9px 7px;
+  }
+}
+
+/* 80 Hours Practice Section */
+.practice-card {
+  background: var(--surface);
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-xl);
+  padding: 22px 18px;
+  box-shadow: var(--shadow-md);
+  display: grid;
+  gap: 22px;
+  align-items: center;
+}
+
+@media (min-width: 860px) {
+  .practice-card {
+    grid-template-columns: 1.15fr 0.85fr;
+    padding: 34px 36px;
+    gap: 36px;
+  }
+}
+
+.practice-quote {
+  margin: 14px 0 18px;
+  padding: 16px 18px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, #f3faff 0%, #e7f6ff 100%);
+  border: 1px solid var(--line-strong);
+  font-size: 0.94rem;
+  color: var(--ink-900);
+  line-height: 1.6;
+}
+
+.practice-quote-author {
+  margin-top: 10px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--sky-700);
+}
+
+.practice-points {
+  display: grid;
+  gap: 10px;
+}
+
+.practice-point {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  font-size: 0.88rem;
+  color: var(--ink-700);
+}
+
+.practice-point-num {
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--sky-500);
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  margin-top: 1px;
+}
+
+.practice-point strong {
+  color: var(--ink-900);
+}
+
+.practice-mosaic {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.practice-photo {
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: 3px solid #ffffff;
+  box-shadow: var(--shadow-sm);
+  aspect-ratio: 4 / 5;
+  background: var(--sky-100);
+}
+
+.practice-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.practice-photo.is-wide {
+  grid-column: span 2;
+  aspect-ratio: 16 / 9;
+}
+
+/* Contact CTA Banner */
+.school-cta-banner {
+  background: linear-gradient(135deg, #163247 0%, #0e5880 100%);
+  color: #ffffff;
+  border-radius: var(--radius-xl);
+  padding: 28px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  box-shadow: var(--shadow-lg);
+}
+
+@media (min-width: 820px) {
+  .school-cta-banner {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 36px 40px;
+    gap: 32px;
+  }
+}
+
+.school-cta-copy {
+  max-width: 56ch;
+}
+
+.school-cta-kicker {
+  display: inline-block;
+  font-size: 0.74rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--sky-200);
+  margin-bottom: 6px;
+}
+
+.school-cta-banner h2 {
+  margin: 0 0 8px;
+  font-family: var(--font-serif);
+  font-size: clamp(1.75rem, 4.4vw, 2.45rem);
+  line-height: 1.08;
+  color: #ffffff;
+}
+
+.school-cta-banner p {
+  margin: 0;
+  font-size: 0.92rem;
+  color: rgba(255, 255, 255, 0.85);
+  line-height: 1.55;
+}
+
+.school-cta-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+@media (min-width: 480px) {
+  .school-cta-buttons {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+}
+
+/* Mobile 4-column tabbar for school page */
+.school-tabbar {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.school-tabbar .tabbar-item.is-phone {
+  color: var(--sky-600);
+}
+
+.school-tabbar .tabbar-item.is-ig {
+  color: #b42b77;
+}

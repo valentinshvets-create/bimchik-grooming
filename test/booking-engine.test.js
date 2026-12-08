@@ -81,10 +81,33 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
     assert.equal(boot.json.groomers.length, 6);
     assert.ok(boot.json.services.length >= 70);
 
-    for (const p of ['/', '/groomer', '/admin', '/favicon.svg', '/robots.txt', '/sitemap.xml']) {
+    // Retired extra services must not appear in bootstrap services or addons, while ear coloring stays
+    const serviceNames = boot.json.services.map((s) => s.breed_name);
+    assert.ok(!serviceNames.includes('Чистка вушок'));
+    assert.ok(!serviceNames.includes('Чистка + тримінг вушок'));
+    assert.ok(serviceNames.includes('Фарбування вушок'));
+
+    for (const p of ['/', '/school', '/groomer', '/admin', '/favicon.svg', '/robots.txt', '/sitemap.xml']) {
       const r = await req(p);
       assert.equal(r.status, 200, `Expected 200 for ${p}`);
     }
+
+    const homeRes = await req('/');
+    assert.ok(homeRes.text.includes('Марини Швець'));
+    assert.ok(!homeRes.text.includes('Марини Семенової'));
+    assert.ok(!homeRes.text.includes('А у філії на'));
+    assert.ok(homeRes.text.includes('Детальніше про курс'));
+    assert.ok(homeRes.text.includes('href="/school"'));
+    assert.ok(homeRes.text.includes('Для малюків до 4 місяців'));
+    assert.ok(homeRes.text.includes('25%'));
+
+    const schoolRes = await req('/school');
+    assert.ok(schoolRes.text.includes('Експрес курс'));
+    assert.ok(schoolRes.text.includes('Розширений курс'));
+    assert.ok(schoolRes.text.includes('Молодший майстер'));
+    assert.ok(schoolRes.text.includes('80 годин'));
+    assert.ok(schoolRes.text.includes('https://www.instagram.com/semenovaa.m'));
+    assert.ok(schoolRes.text.includes('tel:+380660504822'));
   });
 
   it('marks Sunday closed and filters cat-only groomers properly', async () => {
@@ -274,13 +297,13 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
     assert.equal(ov.json.salons.length, 2);
   });
 
-  it('computes accurate price quotes including kitten -20% and trimming mode', () => {
+  it('computes accurate price quotes including baby -25% discount and trimming mode', () => {
     const catQuote = computePriceQuote(
       { category: 'cat', price_hygiene: 750, price_master: 1100, price_top: 1200, duration_min: 120 },
       { mode: 'complex', tier: 'top', isKitten: true }
     );
-    assert.equal(catQuote.totalPrice, 960);
-    assert.equal(catQuote.display, '960 грн');
+    assert.equal(catQuote.totalPrice, 900);
+    assert.equal(catQuote.display, '900 грн');
 
     const wireQuote = computePriceQuote(
       { category: 'dog_wire', price_master: 1200, price_trimming: 1600, duration_min: 120 },
@@ -820,5 +843,61 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
       body: { username: 'olga_renamed', password: 'secret2' },
     });
     assert.equal(gLoginAfterDel.status, 401);
+  });
+
+  it('migrates legacy DB by removing retired ear-cleaning extras safely even when referenced by bookings', () => {
+    const { DatabaseSync } = require('node:sqlite');
+    const { migrateServicesCatalog } = require('../src/db');
+
+    const memDb = new DatabaseSync(':memory:');
+    memDb.exec('PRAGMA foreign_keys = ON;');
+    memDb.exec(`
+      CREATE TABLE services (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        category TEXT NOT NULL,
+        breed_name TEXT NOT NULL,
+        description TEXT DEFAULT ''
+      );
+      CREATE TABLE bookings (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        service_id INTEGER REFERENCES services(id),
+        service_title TEXT NOT NULL
+      );
+    `);
+
+    const s1 = memDb
+      .prepare("INSERT INTO services (category, breed_name, description) VALUES ('extra', 'Чистка вушок', 'desc')")
+      .run().lastInsertRowid;
+    memDb
+      .prepare("INSERT INTO services (category, breed_name, description) VALUES ('extra', 'Чистка + тримінг вушок', 'desc')")
+      .run();
+    memDb
+      .prepare("INSERT INTO services (category, breed_name, description) VALUES ('extra', 'Фарбування вушок', 'desc')")
+      .run();
+    memDb
+      .prepare(
+        "INSERT INTO services (category, breed_name, description) VALUES ('cat', 'Мейнкун', 'Комплекс. Для кошенят знижка від -20%.')"
+      )
+      .run();
+
+    memDb
+      .prepare("INSERT INTO bookings (service_id, service_title) VALUES (?, 'Чистка вушок')")
+      .run(s1);
+
+    migrateServicesCatalog(memDb);
+
+    const remainingExtras = memDb
+      .prepare("SELECT breed_name FROM services WHERE category = 'extra'")
+      .all()
+      .map((r) => r.breed_name);
+    assert.deepEqual(remainingExtras, ['Фарбування вушок']);
+
+    const booking = memDb.prepare('SELECT service_id, service_title FROM bookings').get();
+    assert.equal(booking.service_id, null);
+    assert.equal(booking.service_title, 'Чистка вушок');
+
+    const catRow = memDb.prepare("SELECT description FROM services WHERE category = 'cat'").get();
+    assert.ok(catRow.description.includes('Для малюків до 4 місяців діє знижка 25% (узгоджується з майстром).'));
+    memDb.close();
   });
 });
