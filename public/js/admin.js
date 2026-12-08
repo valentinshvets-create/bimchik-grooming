@@ -2345,12 +2345,6 @@
                 <input type="text" class="input ge-role" value="${escapeHtml(g.role_title || '')}" placeholder="Майстер грумінгу" />
               </div>
               <div class="field">
-                <label>Основна філія</label>
-                <select class="select ge-salon">
-                  ${salons.map((s) => `<option value="${s.id}" ${Number(g.primary_salon_id) === s.id ? 'selected' : ''}>${escapeHtml(s.short_name)}</option>`).join('')}
-                </select>
-              </div>
-              <div class="field">
                 <label>Логін у кабінет *</label>
                 <input type="text" class="input ge-user" value="${escapeHtml(g.username || '')}" placeholder="viktoria" required />
               </div>
@@ -2362,7 +2356,7 @@
                 <label>Instagram</label>
                 <input type="text" class="input ge-ig" value="${escapeHtml(g.instagram || '')}" placeholder="@nickname" />
               </div>
-              <div class="field">
+              <div class="field field-wide">
                 <label>Спеціалізація</label>
                 <input type="text" class="input ge-spec" value="${escapeHtml(g.specialties || '')}" placeholder="Йорки, шпіци, мальтіпу..." />
               </div>
@@ -2444,16 +2438,10 @@
               </select>
             </div>
             <div class="field"><label>Посада / роль</label><input id="ng-role" class="input" placeholder="Майстер грумінгу" /></div>
-            <div class="field">
-              <label>Основна філія</label>
-              <select id="ng-salon" class="select">
-                ${salons.map((s) => `<option value="${s.id}">${escapeHtml(s.short_name)}</option>`).join('')}
-              </select>
-            </div>
             <div class="field"><label>Логін для входу *</label><input id="ng-user" class="input" placeholder="olga" required /></div>
             <div class="field"><label>Пароль *</label><input id="ng-pass" class="input" value="1234" required /></div>
             <div class="field"><label>Instagram</label><input id="ng-ig" class="input" placeholder="@nickname" /></div>
-            <div class="field"><label>Спеціалізація</label><input id="ng-spec" class="input" placeholder="Йорки, шпіци, мальтіпу..." /></div>
+            <div class="field field-wide"><label>Спеціалізація</label><input id="ng-spec" class="input" placeholder="Йорки, шпіци, мальтіпу..." /></div>
             <div class="field field-wide"><label>Про майстра (біо)</label><textarea id="ng-bio" class="textarea" placeholder="Досвід, підхід та сильні сторони майстра..."></textarea></div>
           </div>
 
@@ -2541,7 +2529,6 @@
           name: nameInput.value.trim(),
           tier: form.querySelector('.ge-tier').value,
           role_title: form.querySelector('.ge-role').value.trim(),
-          primary_salon_id: Number(form.querySelector('.ge-salon').value),
           username: form.querySelector('.ge-user').value.trim(),
           password: form.querySelector('.ge-pass').value,
           instagram: form.querySelector('.ge-ig').value.trim(),
@@ -2633,7 +2620,6 @@
             name: ngName.value.trim(),
             tier: document.getElementById('ng-tier').value,
             roleTitle: document.getElementById('ng-role').value.trim(),
-            primarySalonId: Number(document.getElementById('ng-salon').value),
             username: document.getElementById('ng-user').value.trim(),
             password: document.getElementById('ng-pass').value,
             instagram: document.getElementById('ng-ig').value.trim(),
@@ -2646,7 +2632,7 @@
             photoDataUrl: newPhotoDataUrl || undefined,
           },
         });
-        toast('Нового майстра додано!', 'success');
+        toast('Нового майстра додано! Призначте його зміни у вкладці «Графік роботи».', 'success');
         state.calendar = null;
         await loadAllForTab();
       } catch (err) {

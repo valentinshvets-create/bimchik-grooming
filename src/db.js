@@ -185,6 +185,7 @@ function initDb() {
   migrateGroomersSchema(db);
   seedIfEmpty(db);
   migrateServicesCatalog(db);
+  migrateGroomerSalonDecoupling(db);
   migrateDistinctGroomerColors(db);
   return db;
 }
@@ -270,6 +271,11 @@ function migrateServicesCatalog(db) {
   }
 }
 
+function migrateGroomerSalonDecoupling(db) {
+  // Groomers rotate across salons according to the compiled schedule, never pinned to 1 salon
+  db.prepare('UPDATE groomers SET primary_salon_id = NULL WHERE primary_salon_id IS NOT NULL').run();
+}
+
 function seedIfEmpty(db) {
   const existing = db.prepare('SELECT COUNT(*) AS cnt FROM salons').get();
   if (existing.cnt > 0) return;
@@ -316,10 +322,10 @@ function seedIfEmpty(db) {
       35.0419
     ).lastInsertRowid;
 
-    // 2. Real Bimchik team (names from reviews + owner @semenovaa.m)
+    // 2. Real Bimchik team (groomers rotate across salons based on the schedule)
     const insertGroomer = db.prepare(`
-      INSERT INTO groomers (slug, name, tier, role_title, bio, specialties, handles_cats, handles_large_dogs, primary_salon_id, avatar_color, instagram, sort_order)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO groomers (slug, name, tier, role_title, bio, specialties, handles_cats, handles_large_dogs, avatar_color, instagram, sort_order)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     const gMarina = insertGroomer.run(
@@ -331,7 +337,6 @@ function seedIfEmpty(db) {
       'Мальтіпу, Пуделі, Бішон Фрізе, Азійський стиль, Навчання',
       0,
       1,
-      s1,
       '#D81B60',
       '@semenovaa.m',
       1
@@ -346,7 +351,6 @@ function seedIfEmpty(db) {
       'Грумінг котів, Мейнкун, Шпіц, Йорк, Мальтезе',
       1,
       1,
-      s1,
       '#F4511E',
       '@bimchik.ua',
       2
@@ -361,7 +365,6 @@ function seedIfEmpty(db) {
       'Йорк, Ши-тцу, Тримінг, Озонотерапія, Бівер Йорк',
       0,
       1,
-      s1,
       '#3F51B5',
       '@bimchik.ua',
       3
@@ -377,7 +380,6 @@ function seedIfEmpty(db) {
       'Шпіц, Коргі, Експрес-линька, Перший грумінг цуценят',
       0,
       1,
-      s1,
       '#E09F00',
       '@bimchik.ua',
       4
@@ -388,11 +390,10 @@ function seedIfEmpty(db) {
       'Софія',
       'senior',
       'Старший майстер',
-      'Спеціалістка філії на Воскресенській: пухнасті пуделі, мальтіпу, креативне фарбування та лікувальні озонові ванни для відновлення шерсті.',
+      'Пухнасті пуделі, мальтіпу, креативне фарбування та лікувальні озонові ванни для відновлення шерсті.',
       'Мальтіпу, Той Пудель, Креативне фарбування, Озонотерапія',
       1,
       1,
-      s2,
       '#8E24AA',
       '@bimchik.ua',
       5
@@ -407,7 +408,6 @@ function seedIfEmpty(db) {
       'Самоїд, Коргі, Котики, Лабрадор, Вичісування',
       1,
       1,
-      s2,
       '#0288D1',
       '@bimchik.ua',
       6

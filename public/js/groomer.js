@@ -104,7 +104,7 @@
       wrap.innerHTML = groomers
         .map(
           (a) =>
-            `<button type="button" class="demo-pill" data-demo-login="${escapeHtml(a.username)}">${escapeHtml(a.display_name)} · ${escapeHtml(a.salon_name || '')}</button>`
+            `<button type="button" class="demo-pill" data-demo-login="${escapeHtml(a.username)}">${escapeHtml(a.display_name)}</button>`
         )
         .join('');
       wrap.querySelectorAll('[data-demo-login]').forEach((btn) => {

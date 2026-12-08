@@ -6,6 +6,7 @@ const {
   addDays,
   minutesToTime,
   timeToMinutes,
+  getGroomerShiftForDate,
   getAvailableSlots,
   getDaysAvailability,
   getEligibleGroomers,
@@ -40,9 +41,8 @@ function createPublicRouter(db) {
     const salons = db.prepare('SELECT * FROM salons WHERE active = 1 ORDER BY id ASC').all();
     const groomers = db
       .prepare(
-        `SELECT g.*, s.short_name AS primary_salon_name
+        `SELECT g.*
          FROM groomers g
-         LEFT JOIN salons s ON s.id = g.primary_salon_id
          WHERE g.active = 1
          ORDER BY g.sort_order ASC, g.id ASC`
       )
@@ -63,12 +63,22 @@ function createPublicRouter(db) {
       schedByGroomer.get(sc.groomer_id).push(sc);
     }
 
+    // Derive which salons each groomer works at strictly from the compiled schedule
+    // (date-specific overrides + weekly shifts) across the upcoming 21-day booking window.
+    const horizonDays = 21;
     const enrichedGroomers = groomers.map((g) => {
       const gSched = schedByGroomer.get(g.id) || [];
-      const workingSalons = [...new Set(gSched.filter((x) => x.is_working).map((x) => x.salon_id))];
+      const upcomingSalonIds = new Set();
+      for (let i = 0; i < horizonDays; i++) {
+        const dateStr = addDays(kyivNow.date, i);
+        const shift = getGroomerShiftForDate(db, g.id, dateStr);
+        if (shift && shift.salon_id) {
+          upcomingSalonIds.add(Number(shift.salon_id));
+        }
+      }
       return {
         ...g,
-        workingSalonIds: workingSalons,
+        workingSalonIds: [...upcomingSalonIds],
         schedule: gSched,
       };
     });

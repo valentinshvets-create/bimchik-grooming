@@ -33,7 +33,6 @@
     addons: [],
     activePriceCat: 'dog_complex',
     priceQuery: '',
-    teamSalonFilter: 'all',
     // Booking wizard state
     booking: {
       step: 1,
@@ -163,7 +162,6 @@
       renderSalons();
       renderFooterLocations();
       renderPriceList();
-      renderTeamFilters();
       renderTeam();
       renderMaps();
     } catch (err) {
@@ -337,26 +335,6 @@
     });
   }
 
-  function renderTeamFilters() {
-    const wrap = document.getElementById('team-salon-filter');
-    wrap.innerHTML =
-      `<button type="button" class="segment-btn ${state.teamSalonFilter === 'all' ? 'active' : ''}" data-salon="all">Усі майстри</button>` +
-      state.salons
-        .map(
-          (s) =>
-            `<button type="button" class="segment-btn ${Number(state.teamSalonFilter) === s.id ? 'active' : ''}" data-salon="${s.id}">${escapeHtml(s.short_name)}</button>`
-        )
-        .join('');
-
-    wrap.querySelectorAll('.segment-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        state.teamSalonFilter = btn.dataset.salon;
-        renderTeamFilters();
-        renderTeam();
-      });
-    });
-  }
-
   function genitiveFirstName(fullName) {
     const first = String(fullName || '').trim().split(/\s+/)[0] || '';
     const map = {
@@ -392,15 +370,13 @@
 
   function renderTeam() {
     const grid = document.getElementById('groomers-grid');
-    const salonsMap = new Map(state.salons.map((s) => [s.id, s.short_name]));
-    const filtered =
-      state.teamSalonFilter === 'all'
-        ? state.groomers
-        : state.groomers.filter((g) => g.workingSalonIds.includes(Number(state.teamSalonFilter)));
-
-    grid.innerHTML = filtered
+    grid.innerHTML = state.groomers
       .map((g) => {
-        const locLabels = g.workingSalonIds.map((id) => salonsMap.get(id)).filter(Boolean);
+        const specTags = String(g.specialties || '')
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean)
+          .slice(0, 4);
         return `
         <article class="groomer-card">
           <div class="groomer-head">
@@ -415,11 +391,13 @@
             </div>
           </div>
           <p class="groomer-bio">${escapeHtml(g.bio)}</p>
-          <div class="groomer-tags">
-            ${locLabels.map((l) => `<span class="tag-pill">📍 ${escapeHtml(l)}</span>`).join('')}
-          </div>
+          ${
+            specTags.length
+              ? `<div class="groomer-tags">${specTags.map((t) => `<span class="tag-pill">${escapeHtml(t)}</span>`).join('')}</div>`
+              : ''
+          }
           <div style="margin-top:auto; padding-top:6px;">
-            <button type="button" class="btn btn-soft btn-sm btn-block" data-book-groomer="${g.id}" data-salon="${g.workingSalonIds[0] || g.primary_salon_id}">
+            <button type="button" class="btn btn-soft btn-sm btn-block" data-book-groomer="${g.id}">
               Записатись до ${escapeHtml(genitiveFirstName(g.name))}
             </button>
           </div>
@@ -430,7 +408,6 @@
     grid.querySelectorAll('[data-book-groomer]').forEach((btn) => {
       btn.addEventListener('click', () => {
         openBooking({
-          salonId: Number(btn.dataset.salon),
           groomerId: Number(btn.dataset.bookGroomer),
         });
       });
@@ -479,8 +456,22 @@
     b.slots = [];
     b.daysSummary = [];
 
-    if (preset.salonId) b.salonId = preset.salonId;
-    else if (!b.salonId && state.salons[0]) b.salonId = state.salons[0].id;
+    b.groomerId = preset.groomerId || 'any';
+
+    if (preset.salonId) {
+      b.salonId = preset.salonId;
+    } else if (b.groomerId !== 'any') {
+      const picked = state.groomers.find((g) => g.id === b.groomerId);
+      if (picked && Array.isArray(picked.workingSalonIds) && picked.workingSalonIds.length) {
+        if (!picked.workingSalonIds.includes(b.salonId)) {
+          b.salonId = picked.workingSalonIds[0];
+        }
+      } else if (!b.salonId && state.salons[0]) {
+        b.salonId = state.salons[0].id;
+      }
+    } else if (!b.salonId && state.salons[0]) {
+      b.salonId = state.salons[0].id;
+    }
 
     if (preset.petType) b.petType = preset.petType;
     if (preset.serviceId) {
@@ -497,7 +488,6 @@
     }
 
     b.addonIds = Array.isArray(preset.addonIds) ? [...preset.addonIds] : [];
-    b.groomerId = preset.groomerId || 'any';
 
     document.getElementById('booking-sheet').classList.add('open');
     document.body.style.overflow = 'hidden';
@@ -723,7 +713,12 @@
     body.querySelectorAll('[data-pick-salon]').forEach((btn) => {
       btn.addEventListener('click', () => {
         b.salonId = Number(btn.dataset.pickSalon);
-        b.groomerId = 'any';
+        if (b.groomerId !== 'any') {
+          const picked = state.groomers.find((g) => g.id === b.groomerId);
+          if (!picked || !picked.workingSalonIds.includes(b.salonId)) {
+            b.groomerId = 'any';
+          }
+        }
         renderBookingStep();
       });
     });

@@ -716,10 +716,9 @@ function createAdminRouter(db) {
     const { date: today } = getKyivNow();
     const groomers = db
       .prepare(
-        `SELECT g.*, u.username, s.short_name AS primary_salon_name
+        `SELECT g.*, u.username
          FROM groomers g
          LEFT JOIN users u ON u.groomer_id = g.id AND u.active = 1
-         LEFT JOIN salons s ON s.id = g.primary_salon_id
          WHERE g.active = 1
          ORDER BY g.sort_order ASC, g.id ASC`
       )
@@ -769,7 +768,6 @@ function createAdminRouter(db) {
     const b = req.body || {};
     const name = String(b.name || '').trim();
     const tier = ['master', 'senior', 'top'].includes(b.tier) ? b.tier : 'master';
-    const primarySalonId = Number(b.primarySalonId ?? b.primary_salon_id) || 1;
     const username = String(b.username || '').trim().toLowerCase();
     const password = String(b.password || '1234');
     if (!name || !username) {
@@ -816,7 +814,7 @@ function createAdminRouter(db) {
              slug, name, tier, role_title, bio, specialties,
              handles_cats, handles_large_dogs, handles_trimming, primary_salon_id,
              avatar_color, photo_url, instagram, sort_order
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, 99)`
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, '', ?, 99)`
         )
         .run(
           slug,
@@ -828,7 +826,6 @@ function createAdminRouter(db) {
           handlesCats,
           handlesLargeDogs,
           handlesTrimming,
-          primarySalonId,
           validColor,
           instagram
         );
@@ -844,13 +841,15 @@ function createAdminRouter(db) {
          VALUES (?, ?, 'groomer', ?, ?)`
       ).run(username, hashPassword(password), name, gid);
 
+      // Start with all days off — admin assigns shifts to either salon via the schedule
+      const fallbackSalonId =
+        db.prepare('SELECT id FROM salons WHERE active = 1 ORDER BY id ASC LIMIT 1').get()?.id || 1;
       const ins = db.prepare(
         `INSERT INTO groomer_schedules (groomer_id, day_of_week, salon_id, is_working, start_min, end_min)
-         VALUES (?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, 0, 600, 1080)`
       );
       for (let d = 0; d <= 6; d++) {
-        const isWorking = d === 0 ? 0 : 1;
-        ins.run(gid, d, primarySalonId, isWorking, 600, 1080);
+        ins.run(gid, d, fallbackSalonId);
       }
 
       db.exec('COMMIT');
@@ -900,10 +899,6 @@ function createAdminRouter(db) {
         : g.handles_trimming
         ? 1
         : 0;
-    const nextSalonId =
-      b.primary_salon_id || b.primarySalonId
-        ? Number(b.primary_salon_id ?? b.primarySalonId)
-        : g.primary_salon_id;
     const nextColorRaw = b.avatar_color ?? b.avatarColor;
     const nextColor =
       nextColorRaw !== undefined && /^#[0-9a-fA-F]{6}$/.test(String(nextColorRaw))
@@ -958,7 +953,7 @@ function createAdminRouter(db) {
         `UPDATE groomers
          SET name = ?, tier = ?, role_title = ?, bio = ?, specialties = ?,
              instagram = ?, handles_cats = ?, handles_large_dogs = ?, handles_trimming = ?,
-             primary_salon_id = ?, avatar_color = ?, photo_url = ?, active = ?
+             primary_salon_id = NULL, avatar_color = ?, photo_url = ?, active = ?
          WHERE id = ?`
       ).run(
         nextName,
@@ -970,7 +965,6 @@ function createAdminRouter(db) {
         nextHandlesCats,
         nextHandlesLarge,
         nextHandlesTrimming,
-        nextSalonId,
         nextColor,
         nextPhotoUrl,
         nextActive,
@@ -999,10 +993,9 @@ function createAdminRouter(db) {
 
       const updated = db
         .prepare(
-          `SELECT g.*, u.username, s.short_name AS primary_salon_name
+          `SELECT g.*, u.username
            FROM groomers g
            LEFT JOIN users u ON u.groomer_id = g.id AND u.active = 1
-           LEFT JOIN salons s ON s.id = g.primary_salon_id
            WHERE g.id = ?`
         )
         .get(id);

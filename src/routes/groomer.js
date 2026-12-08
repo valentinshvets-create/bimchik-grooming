@@ -278,8 +278,9 @@ function createGroomerRouter(db) {
       return res.status(400).json({ error: 'Вкажіть коректну дату та інтервал часу' });
     }
 
+    const firstSalonId = db.prepare('SELECT id FROM salons WHERE active = 1 ORDER BY id ASC LIMIT 1').get()?.id || 1;
     const shift = getGroomerShiftForDate(db, groomerId, dateStr);
-    const salonId = Number(req.body?.salonId) || (shift ? shift.salon_id : req.user.primary_salon_id || 1);
+    const salonId = Number(req.body?.salonId) || (shift ? shift.salon_id : firstSalonId);
 
     const bookings = db
       .prepare(
@@ -334,7 +335,11 @@ function createGroomerRouter(db) {
     const groomerId = resolveGroomerId(req);
     const dateStr = String(req.body?.date || '');
     const isWorking = req.body?.isWorking ? 1 : 0;
-    const salonId = Number(req.body?.salonId) || req.user.primary_salon_id || 1;
+    const existingShift = /^\d{4}-\d{2}-\d{2}$/.test(dateStr)
+      ? getGroomerShiftForDate(db, groomerId, dateStr)
+      : null;
+    const firstSalonId = db.prepare('SELECT id FROM salons WHERE active = 1 ORDER BY id ASC LIMIT 1').get()?.id || 1;
+    const salonId = Number(req.body?.salonId) || (existingShift ? existingShift.salon_id : firstSalonId);
     const startMin = timeToMinutes(req.body?.startTime || '10:00');
     const endMin = timeToMinutes(req.body?.endTime || '18:00');
     const reason = String(req.body?.reason || (isWorking ? 'Зміна графіка' : 'Вихідний')).trim().slice(0, 120);

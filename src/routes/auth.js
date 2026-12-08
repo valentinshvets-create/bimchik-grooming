@@ -9,12 +9,7 @@ function createAuthRouter(db) {
     let groomer = null;
     if (req.user.groomer_id) {
       groomer = db
-        .prepare(
-          `SELECT g.*, s.short_name AS primary_salon_name
-           FROM groomers g
-           LEFT JOIN salons s ON s.id = g.primary_salon_id
-           WHERE g.id = ?`
-        )
+        .prepare('SELECT * FROM groomers WHERE id = ?')
         .get(req.user.groomer_id);
     }
     res.json({ user: req.user, groomer });
@@ -23,10 +18,9 @@ function createAuthRouter(db) {
   router.get('/demo-accounts', (req, res) => {
     const accounts = db
       .prepare(
-        `SELECT u.username, u.role, u.display_name, g.tier, g.avatar_color, s.short_name AS salon_name
+        `SELECT u.username, u.role, u.display_name, g.tier, g.avatar_color
          FROM users u
          LEFT JOIN groomers g ON g.id = u.groomer_id
-         LEFT JOIN salons s ON s.id = g.primary_salon_id
          WHERE u.active = 1
          ORDER BY CASE u.role WHEN 'admin' THEN 0 ELSE 1 END, g.sort_order ASC, u.id ASC`
       )

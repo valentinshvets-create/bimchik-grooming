@@ -263,7 +263,7 @@ function computePriceQuote(service, { mode = 'complex', tier = 'master', addons 
 function getEligibleGroomers(db, { salonId, dateStr, petType = 'dog', groomerId = null, service = null }) {
   let groomers = db
     .prepare(
-      `SELECT id, name, slug, tier, bio, specialties, handles_cats, handles_large_dogs, avatar_color, primary_salon_id
+      `SELECT id, name, slug, tier, bio, specialties, handles_cats, handles_large_dogs, avatar_color
        FROM groomers
        WHERE active = 1
        ORDER BY sort_order ASC, id ASC`

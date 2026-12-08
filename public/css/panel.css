@@ -1481,7 +1481,19 @@ body.panel-page {
 .groomer-edit-grid {
   display: grid;
   gap: 10px 12px;
-  grid-template-columns: repeat(auto-fit, minmax(235px, 1fr));
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 600px) {
+  .groomer-edit-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 960px) {
+  .groomer-edit-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 .groomer-edit-grid .field-wide {

@@ -759,7 +759,7 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
     const tinyPngDataUrl =
       'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Z0s0AAAAASUVORK5CYII=';
 
-    // 1. Add a new groomer with full profile + photo
+    // 1. Add a new groomer with full profile + photo (no fixed salon binding)
     const createG = await req('/api/admin/groomers', {
       method: 'POST',
       cookie: aCookie,
@@ -767,7 +767,6 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
         name: 'Ольга Тест',
         tier: 'senior',
         roleTitle: 'Старший грумер',
-        primarySalonId: 2,
         username: 'olga_qa',
         password: 'secret1',
         instagram: 'olga.groom',
@@ -784,12 +783,48 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
     const gid = createG.json.id;
     assert.ok(createG.json.photo_url.startsWith('/uploads/groomers/'));
 
-    // Verify handles_trimming is exposed in bootstrap (for both Kateryna seed & new groomer)
+    // Verify no groomer is pinned to 1 salon, new groomer starts with empty workingSalonIds until scheduled
     const bootWithOlga = await req('/api/bootstrap');
+    for (const gr of bootWithOlga.json.groomers) {
+      assert.equal(gr.primary_salon_id, null);
+      assert.equal(gr.primary_salon_name, undefined);
+    }
     const olgaBoot = bootWithOlga.json.groomers.find((g) => g.id === gid);
     const katBoot = bootWithOlga.json.groomers.find((g) => g.slug === 'kateryna');
     assert.equal(olgaBoot.handles_trimming, 1);
     assert.equal(katBoot.handles_trimming, 1);
+    assert.deepEqual(olgaBoot.workingSalonIds, []);
+
+    // Assign Olga to Salon 1 on one date and Salon 2 on another date via schedule overrides
+    const dateS1 = nextWeekday(2);
+    const dateS2 = addDays(dateS1, 1);
+    const ov1 = await req('/api/admin/overrides', {
+      method: 'POST',
+      cookie: aCookie,
+      body: { groomerId: gid, date: dateS1, salonId: 1, isWorking: true, startTime: '10:00', endTime: '18:00' },
+    });
+    assert.equal(ov1.status, 200);
+    const ov2 = await req('/api/admin/overrides', {
+      method: 'POST',
+      cookie: aCookie,
+      body: { groomerId: gid, date: dateS2, salonId: 2, isWorking: true, startTime: '10:00', endTime: '18:00' },
+    });
+    assert.equal(ov2.status, 200);
+
+    // Bootstrap immediately reflects both salons from compiled schedule, and slots appear only in the scheduled salon per day
+    const bootScheduled = await req('/api/bootstrap');
+    const olgaScheduled = bootScheduled.json.groomers.find((g) => g.id === gid);
+    assert.deepEqual([...olgaScheduled.workingSalonIds].sort((a, b) => a - b), [1, 2]);
+
+    const slotsS1 = await req(`/api/availability/slots?salonId=1&date=${dateS1}&durationMin=120&groomerId=${gid}`);
+    assert.equal(slotsS1.status, 200);
+    assert.equal(slotsS1.json.workingGroomers.length, 1);
+    const slotsS2OnS1Day = await req(`/api/availability/slots?salonId=2&date=${dateS1}&durationMin=120&groomerId=${gid}`);
+    assert.equal(slotsS2OnS1Day.json.workingGroomers.length, 0);
+
+    const slotsS2 = await req(`/api/availability/slots?salonId=2&date=${dateS2}&durationMin=120&groomerId=${gid}`);
+    assert.equal(slotsS2.status, 200);
+    assert.equal(slotsS2.json.workingGroomers.length, 1);
 
     // Verify uploaded photo is served via HTTP 200
     const imgRes = await fetch(`${baseUrl}${createG.json.photo_url}`);

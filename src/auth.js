@@ -84,7 +84,7 @@ function attachUser(db) {
     const row = db
       .prepare(
         `SELECT u.id, u.username, u.role, u.display_name, u.groomer_id,
-                g.tier AS groomer_tier, g.avatar_color, g.primary_salon_id
+                g.tier AS groomer_tier, g.avatar_color
          FROM users u
          LEFT JOIN groomers g ON g.id = u.groomer_id
          WHERE u.id = ? AND u.active = 1`
