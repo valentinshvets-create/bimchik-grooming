@@ -258,12 +258,24 @@ function computePriceQuote(service, { mode = 'complex', tier = 'master', addons 
 }
 
 /**
+ * Resolve effective pricing tier for a groomer and service.
+ * Supports dual-tier groomers (e.g. Майстер for dogs + Топ майстер по котах via cat_tier = 'top').
+ */
+function getEffectiveTierForService(groomer, service) {
+  if (!groomer) return 'master';
+  if (service && service.category === 'cat' && groomer.cat_tier === 'top') {
+    return 'top';
+  }
+  return groomer.tier || 'master';
+}
+
+/**
  * Filter active groomers compatible with petType & optionally service tier availability.
  */
 function getEligibleGroomers(db, { salonId, dateStr, petType = 'dog', groomerId = null, service = null }) {
   let groomers = db
     .prepare(
-      `SELECT id, name, slug, tier, bio, specialties, handles_cats, handles_large_dogs, avatar_color
+      `SELECT id, name, slug, tier, cat_tier, bio, specialties, handles_cats, handles_large_dogs, avatar_color
        FROM groomers
        WHERE active = 1
        ORDER BY sort_order ASC, id ASC`
@@ -411,6 +423,7 @@ module.exports = {
   isGroomerFree,
   computePriceQuote,
   getEligibleGroomers,
+  getEffectiveTierForService,
   getAvailableSlots,
   getDaysAvailability,
 };

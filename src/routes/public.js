@@ -10,6 +10,7 @@ const {
   getAvailableSlots,
   getDaysAvailability,
   getEligibleGroomers,
+  getEffectiveTierForService,
   isGroomerFree,
   computePriceQuote,
   normalizeInstagram,
@@ -226,7 +227,9 @@ function createPublicRouter(db) {
       let chosenGroomer = null;
       const tierPriority = { master: 1, senior: 2, top: 3 };
       const sortedEligible = [...eligible].sort(
-        (a, b) => (tierPriority[a.tier] || 9) - (tierPriority[b.tier] || 9)
+        (a, b) =>
+          (tierPriority[getEffectiveTierForService(a, service)] || 9) -
+          (tierPriority[getEffectiveTierForService(b, service)] || 9)
       );
 
       for (const g of sortedEligible) {
@@ -243,10 +246,11 @@ function createPublicRouter(db) {
         });
       }
 
+      const effectiveTier = getEffectiveTierForService(chosenGroomer, service);
       const quote = service
         ? computePriceQuote(service, {
             mode: serviceMode,
-            tier: chosenGroomer.tier,
+            tier: effectiveTier,
             addons,
             isKitten: Boolean(isKitten),
           })

@@ -38,6 +38,7 @@ function initDb() {
       slug TEXT UNIQUE NOT NULL,
       name TEXT NOT NULL,
       tier TEXT NOT NULL CHECK(tier IN ('master', 'senior', 'top')),
+      cat_tier TEXT DEFAULT '',
       role_title TEXT NOT NULL,
       bio TEXT DEFAULT '',
       specialties TEXT DEFAULT '',
@@ -201,6 +202,17 @@ function migrateGroomersSchema(db) {
       "UPDATE groomers SET handles_trimming = 1 WHERE specialties LIKE '%Тримінг%' OR specialties LIKE '%тримінг%' OR bio LIKE '%тримінг%'"
     );
   }
+  if (!cols.has('cat_tier')) {
+    db.exec("ALTER TABLE groomers ADD COLUMN cat_tier TEXT DEFAULT ''");
+    // Configure Viktoria specifically: Майстер for dogs + Топ майстер по котах
+    db.prepare(
+      `UPDATE groomers
+       SET tier = 'master',
+           cat_tier = 'top',
+           handles_cats = 1
+       WHERE slug = 'viktoria'`
+    ).run();
+  }
 }
 
 function migrateBookingsSchema(db) {
@@ -345,8 +357,8 @@ function seedIfEmpty(db) {
     const gViktoria = insertGroomer.run(
       'viktoria',
       'Вікторія',
-      'top',
-      'Топ майстер · Котомайстер',
+      'master',
+      'Майстер · Топ майстер по котах',
       'Найніжніші руки салону — котики під час вичісування у Вікторії часто просто засинають. Делікатний грумінг собак і котів без стресу.',
       'Грумінг котів, Мейнкун, Шпіц, Йорк, Мальтезе',
       1,
@@ -355,6 +367,7 @@ function seedIfEmpty(db) {
       '@bimchik.ua',
       2
     ).lastInsertRowid;
+    db.prepare("UPDATE groomers SET cat_tier = 'top' WHERE id = ?").run(gViktoria);
 
     const gKateryna = insertGroomer.run(
       'kateryna',

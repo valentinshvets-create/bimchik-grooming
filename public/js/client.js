@@ -9,6 +9,7 @@
     instagramLinkHtml,
     statusBadge,
     tierBadge,
+    catRoleBadge,
     initials,
   } = window.Bimchik;
 
@@ -123,12 +124,18 @@
     return { totalPrice, display, durationMin };
   }
 
+  function getEffectiveTierForService(groomer, service) {
+    if (!groomer) return 'master';
+    if (service?.category === 'cat' && groomer.cat_tier === 'top') return 'top';
+    return groomer.tier || 'master';
+  }
+
   function getCurrentQuote() {
     const svc = getSelectedService();
     if (!svc) return { totalPrice: 0, display: 'Оберіть послугу', durationMin: 120 };
     if (state.booking.groomerId && state.booking.groomerId !== 'any') {
       const g = state.groomers.find((x) => x.id === state.booking.groomerId);
-      return calcQuoteForTier(svc, g?.tier || 'master');
+      return calcQuoteForTier(svc, getEffectiveTierForService(g, svc));
     }
     const qM = calcQuoteForTier(svc, 'master');
     const qT = calcQuoteForTier(svc, 'top');
@@ -385,7 +392,7 @@
               <h3>${escapeHtml(g.name)}</h3>
               <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
                 ${tierBadge(g.tier)}
-                ${g.handles_cats ? '<span class="tag-pill cat">Котомайстер</span>' : ''}
+                ${catRoleBadge(g)}
                 ${g.handles_trimming ? '<span class="tag-pill trimming">Тримінг</span>' : ''}
               </div>
             </div>
@@ -836,7 +843,7 @@
 
         ${eligibleGroomers
           .map((g) => {
-            const q = calcQuoteForTier(svc, g.tier);
+            const q = calcQuoteForTier(svc, getEffectiveTierForService(g, svc));
             return `
             <button type="button" class="groomer-pick-card ${b.groomerId === g.id ? 'selected' : ''}" data-choose-groomer="${g.id}">
               <div class="groomer-pick-left">
@@ -845,7 +852,7 @@
                   <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                     <strong>${escapeHtml(g.name)}</strong>
                     ${tierBadge(g.tier)}
-                    ${g.handles_cats ? '<span class="tag-pill cat">Котомайстер</span>' : ''}
+                    ${catRoleBadge(g)}
                     ${g.handles_trimming ? '<span class="tag-pill trimming">Тримінг</span>' : ''}
                   </div>
                   <div style="font-size:0.76rem; color:var(--ink-500); margin-top:2px;">${escapeHtml(g.specialties)}</div>

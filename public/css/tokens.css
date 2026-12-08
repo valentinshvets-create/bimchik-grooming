@@ -303,6 +303,7 @@ a {
 .tier-top { background: var(--ink-900); color: #fff; }
 .tier-senior { background: var(--sky-200); color: var(--ink-900); }
 .tier-master { background: var(--sky-100); color: var(--sky-700); }
+.tier-cat-top { background: #0d5c48; color: #fff; }
 
 /* Form fields */
 .field {

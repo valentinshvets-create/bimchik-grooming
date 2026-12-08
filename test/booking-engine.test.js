@@ -945,4 +945,89 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
     assert.ok(catRow.description.includes('Для малюків до 4 місяців діє знижка 25% (узгоджується з майстром).'));
     memDb.close();
   });
+
+  it('applies dual tier (Майстер for dogs, Топ майстер price for cats) strictly to Viktoria', async () => {
+    const boot = await req('/api/bootstrap');
+    assert.equal(boot.status, 200);
+
+    const viktoria = boot.json.groomers.find((g) => g.slug === 'viktoria');
+    const daryna = boot.json.groomers.find((g) => g.slug === 'daryna');
+    assert.ok(viktoria, 'Viktoria should exist');
+    assert.equal(viktoria.tier, 'master');
+    assert.equal(viktoria.cat_tier, 'top');
+
+    // Only Viktoria has cat_tier === 'top'
+    for (const g of boot.json.groomers) {
+      if (g.slug !== 'viktoria') {
+        assert.equal(g.cat_tier || '', '', `Expected ${g.slug} not to have cat_tier=top`);
+      }
+    }
+
+    const catSvc = boot.json.services.find(
+      (s) => s.category === 'cat' && s.breed_name === 'Короткошерсті котики' && s.weight_label === 'до 5 кг'
+    );
+    const dogSvc = boot.json.services.find(
+      (s) => s.category === 'dog_complex' && s.breed_name === 'Йорк' && s.weight_label === 'до 4 кг'
+    );
+    assert.ok(catSvc && dogSvc);
+
+    const testDay = addDays(nextWeekday(3), 7); // next week's Wednesday (clear of seed bookings)
+
+    // 1. Cat booking with Viktoria uses Top Master price (1200 грн)
+    const catVikRes = await req('/api/bookings', {
+      method: 'POST',
+      body: {
+        salonId: 1,
+        groomerId: viktoria.id,
+        date: testDay,
+        startTime: '10:00',
+        petType: 'cat',
+        serviceId: catSvc.id,
+        serviceMode: 'complex',
+        clientName: 'Клієнт Котів',
+        clientPhone: '+380971010101',
+      },
+    });
+    assert.equal(catVikRes.status, 201);
+    assert.equal(catVikRes.json.booking.total_price, catSvc.price_top);
+    assert.equal(catVikRes.json.booking.price_display, `${catSvc.price_top} грн`);
+
+    // 2. Dog booking with Viktoria uses regular Master price (1050 грн)
+    const dogVikRes = await req('/api/bookings', {
+      method: 'POST',
+      body: {
+        salonId: 1,
+        groomerId: viktoria.id,
+        date: testDay,
+        startTime: '12:30',
+        petType: 'dog',
+        serviceId: dogSvc.id,
+        serviceMode: 'complex',
+        clientName: 'Клієнт Песиків',
+        clientPhone: '+380972020202',
+      },
+    });
+    assert.equal(dogVikRes.status, 201);
+    assert.equal(dogVikRes.json.booking.total_price, dogSvc.price_master);
+    assert.equal(dogVikRes.json.booking.price_display, `${dogSvc.price_master} грн`);
+
+    // 3. Cat booking with regular master Daryna still uses regular Master price (1100 грн)
+    const catDarRes = await req('/api/bookings', {
+      method: 'POST',
+      body: {
+        salonId: 2,
+        groomerId: daryna.id,
+        date: testDay,
+        startTime: '10:00',
+        petType: 'cat',
+        serviceId: catSvc.id,
+        serviceMode: 'complex',
+        clientName: 'Клієнт Котів 2',
+        clientPhone: '+380973030303',
+      },
+    });
+    assert.equal(catDarRes.status, 201);
+    assert.equal(catDarRes.json.booking.total_price, catSvc.price_master);
+    assert.equal(catDarRes.json.booking.price_display, `${catSvc.price_master} грн`);
+  });
 });

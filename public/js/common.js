@@ -162,6 +162,17 @@ window.Bimchik = (() => {
     return `<span class="tier-badge ${m.cls}">${escapeHtml(m.label)}</span>`;
   }
 
+  function catRoleBadge(groomer) {
+    if (!groomer) return '';
+    if (groomer.cat_tier === 'top') {
+      return '<span class="tier-badge tier-cat-top">Топ майстер по котах</span>';
+    }
+    if (groomer.handles_cats) {
+      return '<span class="tag-pill cat">Котомайстер</span>';
+    }
+    return '';
+  }
+
   return {
     DOW_SHORT,
     DOW_FULL,
@@ -180,5 +191,6 @@ window.Bimchik = (() => {
     instagramLinkHtml,
     statusBadge,
     tierBadge,
+    catRoleBadge,
   };
 })();

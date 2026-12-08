@@ -2310,7 +2310,7 @@
                   <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                     <h3 style="margin:0; font-size:1.05rem;">${escapeHtml(g.name)}</h3>
                     ${tierBadge(g.tier)}
-                    ${g.handles_cats ? '<span class="tag-pill cat">Котомайстер</span>' : ''}
+                    ${g.cat_tier === 'top' ? '<span class="tier-badge tier-cat-top">Топ майстер по котах</span>' : g.handles_cats ? '<span class="tag-pill cat">Котомайстер</span>' : ''}
                     ${g.handles_trimming ? '<span class="tag-pill trimming">Тримінг</span>' : ''}
                   </div>
                   <div class="groomer-photo-btns">
@@ -2370,6 +2370,10 @@
               <label class="toggle-label">
                 <input type="checkbox" class="ge-cats" ${g.handles_cats ? 'checked' : ''} />
                 <span>Працює з котами</span>
+              </label>
+              <label class="toggle-label">
+                <input type="checkbox" class="ge-cat-top" ${g.cat_tier === 'top' ? 'checked' : ''} />
+                <span>Топ майстер по котах</span>
               </label>
               <label class="toggle-label">
                 <input type="checkbox" class="ge-large" ${g.handles_large_dogs !== 0 ? 'checked' : ''} />
@@ -2525,16 +2529,19 @@
 
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
+        const isCatTop = form.querySelector('.ge-cat-top')?.checked;
+        const handlesCats = form.querySelector('.ge-cats').checked || Boolean(isCatTop);
         const body = {
           name: nameInput.value.trim(),
           tier: form.querySelector('.ge-tier').value,
+          cat_tier: isCatTop ? 'top' : '',
           role_title: form.querySelector('.ge-role').value.trim(),
           username: form.querySelector('.ge-user').value.trim(),
           password: form.querySelector('.ge-pass').value,
           instagram: form.querySelector('.ge-ig').value.trim(),
           specialties: form.querySelector('.ge-spec').value.trim(),
           bio: form.querySelector('.ge-bio').value.trim(),
-          handles_cats: form.querySelector('.ge-cats').checked,
+          handles_cats: handlesCats,
           handles_large_dogs: form.querySelector('.ge-large').checked,
           handles_trimming: form.querySelector('.ge-trimming').checked,
           avatar_color: colorInput.value,

@@ -791,6 +791,8 @@ function createAdminRouter(db) {
         ? 1
         : 0;
     const handlesTrimming = (b.handlesTrimming ?? b.handles_trimming) ? 1 : 0;
+    const rawCatTier = String(b.cat_tier ?? b.catTier ?? '').trim();
+    const catTier = handlesCats && rawCatTier === 'top' ? 'top' : '';
     const photoDataUrl = b.photoDataUrl ?? b.photo_data_url ?? '';
     let savedPhotoUrl = '';
 
@@ -811,15 +813,16 @@ function createAdminRouter(db) {
       const gInfo = db
         .prepare(
           `INSERT INTO groomers (
-             slug, name, tier, role_title, bio, specialties,
+             slug, name, tier, cat_tier, role_title, bio, specialties,
              handles_cats, handles_large_dogs, handles_trimming, primary_salon_id,
              avatar_color, photo_url, instagram, sort_order
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, '', ?, 99)`
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, '', ?, 99)`
         )
         .run(
           slug,
           name,
           tier,
+          catTier,
           roleTitle,
           String(b.bio || '').trim(),
           String(b.specialties || '').trim(),
@@ -899,6 +902,11 @@ function createAdminRouter(db) {
         : g.handles_trimming
         ? 1
         : 0;
+    const nextCatTierRaw =
+      b.cat_tier !== undefined || b.catTier !== undefined
+        ? String(b.cat_tier ?? b.catTier ?? '').trim()
+        : g.cat_tier || '';
+    const nextCatTier = nextHandlesCats && nextCatTierRaw === 'top' ? 'top' : '';
     const nextColorRaw = b.avatar_color ?? b.avatarColor;
     const nextColor =
       nextColorRaw !== undefined && /^#[0-9a-fA-F]{6}$/.test(String(nextColorRaw))
@@ -951,13 +959,14 @@ function createAdminRouter(db) {
 
       db.prepare(
         `UPDATE groomers
-         SET name = ?, tier = ?, role_title = ?, bio = ?, specialties = ?,
+         SET name = ?, tier = ?, cat_tier = ?, role_title = ?, bio = ?, specialties = ?,
              instagram = ?, handles_cats = ?, handles_large_dogs = ?, handles_trimming = ?,
              primary_salon_id = NULL, avatar_color = ?, photo_url = ?, active = ?
          WHERE id = ?`
       ).run(
         nextName,
         nextTier,
+        nextCatTier,
         nextRoleTitle || (nextTier === 'top' ? 'Топ майстер' : nextTier === 'senior' ? 'Старший майстер' : 'Майстер грумінгу'),
         nextBio,
         nextSpecialties,
