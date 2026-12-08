@@ -9,7 +9,7 @@
 
     const footerBrand = document.getElementById('footer-brand');
     if (footerBrand) {
-      footerBrand.innerHTML = brandLogoHtml('Дві локації в центрі Дніпра 🇺🇦');
+      footerBrand.innerHTML = brandLogoHtml('');
     }
 
     // Keep footer salon addresses synced with live DB if available
