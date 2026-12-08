@@ -10,6 +10,9 @@ services:
       PORT: 3000
       DATA_DIR: /app/data
       SESSION_SECRET: ${SESSION_SECRET:-change-me-in-env}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://bimchik.com.ua}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
     volumes:
       - ./data:/app/data
     healthcheck:

@@ -174,6 +174,12 @@ function initDb() {
       updated_at TEXT DEFAULT CURRENT_TIMESTAMP
     );
 
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL DEFAULT '',
+      updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+    );
+
     CREATE INDEX IF NOT EXISTS idx_bookings_date_salon ON bookings(date, salon_id);
     CREATE INDEX IF NOT EXISTS idx_bookings_groomer_date ON bookings(groomer_id, date);
     CREATE INDEX IF NOT EXISTS idx_bookings_phone ON bookings(client_phone);

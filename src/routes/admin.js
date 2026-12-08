@@ -18,6 +18,13 @@ const {
   intervalsOverlap,
 } = require('../slots');
 const { buildMonthlySheet, upsertMonthlySheetCell } = require('../monthly-sheet');
+const {
+  getPublicTelegramConfig,
+  saveAndVerifyTelegramSettings,
+  detectTelegramChats,
+  sendTestNotification,
+  notifyNewBooking,
+} = require('../telegram');
 
 function getGroomerUploadsDir() {
   const dataDir = process.env.DATA_DIR || path.join(__dirname, '..', '..', 'data');
@@ -514,8 +521,22 @@ function createAdminRouter(db) {
           autoDisabled
         );
 
-      const created = db.prepare('SELECT * FROM bookings WHERE id = ?').get(info.lastInsertRowid);
+      const created = db
+        .prepare(
+          `SELECT b.*, s.short_name AS salon_short_name, s.name AS salon_name, g.name AS groomer_name
+           FROM bookings b
+           JOIN salons s ON s.id = b.salon_id
+           JOIN groomers g ON g.id = b.groomer_id
+           WHERE b.id = ?`
+        )
+        .get(info.lastInsertRowid);
       db.exec('COMMIT');
+      notifyNewBooking(db, {
+        ...created,
+        start_time: minutesToTime(created.start_min),
+        end_time: minutesToTime(created.end_min),
+        addons: [],
+      }).catch(() => {});
       res.status(201).json({ booking: created });
     } catch (err) {
       db.exec('ROLLBACK');
@@ -1301,6 +1322,38 @@ function createAdminRouter(db) {
       .all();
 
     res.json({ bySalon, byGroomer, byStatus });
+  });
+
+  // Telegram Bot Notifications Management
+  router.get('/telegram', (req, res) => {
+    res.json({ config: getPublicTelegramConfig(db) });
+  });
+
+  router.put('/telegram', async (req, res) => {
+    try {
+      const result = await saveAndVerifyTelegramSettings(db, req.body || {});
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      res.status(400).json({ error: err.message || 'Не вдалося зберегти налаштування Telegram-бота' });
+    }
+  });
+
+  router.post('/telegram/detect-chats', async (req, res) => {
+    try {
+      const result = await detectTelegramChats(db);
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      res.status(400).json({ error: err.message || 'Не вдалося знайти чати Telegram' });
+    }
+  });
+
+  router.post('/telegram/test', async (req, res) => {
+    try {
+      const result = await sendTestNotification(db);
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ error: err.message || 'Не вдалося надіслати тестове повідомлення' });
+    }
   });
 
   return router;

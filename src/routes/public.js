@@ -16,6 +16,7 @@ const {
   normalizeInstagram,
   autoCompleteExpiredBookings,
 } = require('../slots');
+const { notifyNewBooking, notifyBookingCancelled } = require('../telegram');
 
 function normalizePhone(raw) {
   const digits = String(raw || '').replace(/\D/g, '');
@@ -336,14 +337,14 @@ function createPublicRouter(db) {
         .get(result.lastInsertRowid);
 
       db.exec('COMMIT');
-      res.status(201).json({
-        booking: {
-          ...created,
-          start_time: minutesToTime(created.start_min),
-          end_time: minutesToTime(created.end_min),
-          addons: addonsPayload,
-        },
-      });
+      const bookingPayload = {
+        ...created,
+        start_time: minutesToTime(created.start_min),
+        end_time: minutesToTime(created.end_min),
+        addons: addonsPayload,
+      };
+      notifyNewBooking(db, bookingPayload).catch(() => {});
+      res.status(201).json({ booking: bookingPayload });
     } catch (err) {
       db.exec('ROLLBACK');
       console.error('Create booking error:', err);
@@ -403,7 +404,15 @@ function createPublicRouter(db) {
   router.post('/bookings/:code/cancel', (req, res) => {
     autoCompleteExpiredBookings(db);
     const code = String(req.params.code || '').toUpperCase();
-    const booking = db.prepare('SELECT * FROM bookings WHERE upper(booking_code) = ?').get(code);
+    const booking = db
+      .prepare(
+        `SELECT b.*, s.short_name AS salon_short_name, g.name AS groomer_name
+         FROM bookings b
+         JOIN salons s ON s.id = b.salon_id
+         JOIN groomers g ON g.id = b.groomer_id
+         WHERE upper(b.booking_code) = ?`
+      )
+      .get(code);
     if (!booking) return res.status(404).json({ error: 'Запис не знайдено' });
     if (['completed', 'cancelled', 'no_show'].includes(booking.status)) {
       return res.status(400).json({ error: 'Цей запис уже не можна скасувати' });
@@ -412,6 +421,7 @@ function createPublicRouter(db) {
     db.prepare(
       `UPDATE bookings SET status = 'cancelled', auto_complete_disabled = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?`
     ).run(booking.id);
+    notifyBookingCancelled(db, { ...booking, status: 'cancelled' }).catch(() => {});
     res.json({ ok: true, booking_code: booking.booking_code });
   });
 

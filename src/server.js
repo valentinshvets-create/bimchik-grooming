@@ -8,6 +8,7 @@ const { createAuthRouter } = require('./routes/auth');
 const { createPublicRouter } = require('./routes/public');
 const { createGroomerRouter } = require('./routes/groomer');
 const { createAdminRouter } = require('./routes/admin');
+const { handleTelegramWebhook } = require('./telegram');
 
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -31,6 +32,9 @@ app.get('/api/health', (req, res) => {
     res.status(500).json({ ok: false, error: 'db_error' });
   }
 });
+
+// Telegram Bot webhook (verified via X-Telegram-Bot-Api-Secret-Token)
+app.post('/api/telegram/webhook', (req, res) => handleTelegramWebhook(db, req, res));
 
 // API routes
 app.use('/api/auth', createAuthRouter(db));

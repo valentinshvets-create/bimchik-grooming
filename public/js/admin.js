@@ -59,6 +59,7 @@
     serviceCat: 'dog_complex',
     serviceSearch: '',
     analytics: null,
+    telegram: null,
     slideDir: null, // 'from-right' | 'from-left' | null
     navigating: false,
   };
@@ -282,8 +283,13 @@
       const sRes = await api('/api/admin/services');
       state.services = sRes.services;
     } else if (state.tab === 'salons') {
-      await loadCalendar();
-      state.analytics = await api('/api/admin/analytics');
+      const [, anRes, tgRes] = await Promise.all([
+        loadCalendar(),
+        api('/api/admin/analytics'),
+        api('/api/admin/telegram'),
+      ]);
+      state.analytics = anRes;
+      state.telegram = tgRes.config;
     }
     renderTab();
   }
@@ -2759,12 +2765,130 @@
     });
   }
 
-  // --- TAB 4: 2 SALONS & ANALYTICS ---
+  // --- TAB 4: 2 SALONS, TELEGRAM BOT & ANALYTICS ---
   function renderSalonsTab(root) {
     const salons = state.overview?.salons || [];
     const an = state.analytics;
+    const tg = state.telegram || {
+      enabled: false,
+      hasToken: false,
+      maskedToken: '',
+      botUsername: '',
+      chatIds: [],
+      chatIdsText: '',
+      notifyCancelled: true,
+      notifyAdminCreated: false,
+      publicBaseUrl: 'https://bimchik.com.ua',
+      webhookActive: false,
+      lastError: '',
+      lastSentAt: '',
+      seenChats: [],
+    };
+
+    const tgStatusPill =
+      tg.enabled && tg.hasToken && tg.chatIds.length
+        ? `<span class="status-pill status-completed">✅ Активний${tg.botUsername ? ` · @${escapeHtml(tg.botUsername)}` : ''}</span>`
+        : tg.hasToken
+        ? `<span class="status-pill status-pending">⚙️ ${tg.chatIds.length ? 'Вимкнено' : 'Додайте Chat ID'}</span>`
+        : `<span class="status-pill status-no_show">Не підключено</span>`;
+
+    const detectedChatsHtml = tg.seenChats?.length
+      ? `
+      <div class="field">
+        <label>Знайдені чати (натисніть «+ Додати», щоб підключити):</label>
+        <div class="tg-detected-list" id="tg-detected-list">
+          ${tg.seenChats
+            .map((c) => {
+              const already = tg.chatIds.includes(String(c.id));
+              const typeIcon = c.type === 'private' ? '👤' : '👥';
+              return `
+                <span class="tg-chat-chip">
+                  <span>${typeIcon} ${escapeHtml(c.title)}${c.username ? ` (${escapeHtml(c.username)})` : ''} · <code class="tabular">${escapeHtml(c.id)}</code></span>
+                  ${
+                    already
+                      ? '<span style="color:var(--mint-600); font-size:0.72rem;">✓ додано</span>'
+                      : `<button type="button" data-add-tg-chat="${escapeHtml(c.id)}">+ Додати</button>`
+                  }
+                </span>`;
+            })
+            .join('')}
+        </div>
+      </div>`
+      : '';
+
+    const telegramCardHtml = `
+      <div class="card tg-card" id="telegram-bot-card">
+        <div class="card-title-row" style="flex-wrap:wrap;">
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <h2>✈️ Telegram-бот (нові записи)</h2>
+            ${tgStatusPill}
+          </div>
+          ${
+            tg.botUsername
+              ? `<a href="https://t.me/${encodeURIComponent(tg.botUsername)}" target="_blank" rel="noopener" class="btn btn-soft btn-xs">Відкрити @${escapeHtml(tg.botUsername)} ↗</a>`
+              : ''
+          }
+        </div>
+
+        <ol class="tg-steps">
+          <li>Відкрийте <strong>@BotFather</strong> у Telegram → надішліть <code>/newbot</code> → скопіюйте токен та вставте нижче.</li>
+          <li>Увімкніть перемикач і натисніть <strong>«Зберегти налаштування»</strong> — сервер автоматично перевірить бота та підключить кнопки <strong>✅ Підтвердити / ❌ Скасувати</strong> прямо в Telegram.</li>
+          <li>Напишіть своєму боту <code>/start</code> (або додайте його в групу салону й напишіть <code>/start</code>), потім натисніть <strong>«Знайти чати»</strong> і додайте потрібні чати.</li>
+        </ol>
+
+        <form id="tg-settings-form" style="display:flex; flex-direction:column; gap:12px;">
+          <label class="toggle-label">
+            <input type="checkbox" id="tg-enabled" ${tg.enabled ? 'checked' : ''} />
+            <span>Увімкнути миттєві сповіщення про нові записи у Telegram</span>
+          </label>
+
+          <div class="tg-form-grid">
+            <div class="field">
+              <label for="tg-token">Токен бота (з @BotFather)</label>
+              <input type="password" id="tg-token" class="input" autocomplete="off"
+                     placeholder="${tg.hasToken ? `Збережено (${escapeHtml(tg.maskedToken)}) — залиште порожнім, щоб не змінювати` : '1234567890:AAH...'}" />
+            </div>
+
+            <div class="field">
+              <label for="tg-chats">Chat ID отримувачів (через кому — особисті або групи)</label>
+              <input type="text" id="tg-chats" class="input tabular" value="${escapeHtml(tg.chatIdsText || '')}"
+                     placeholder="Наприклад: 123456789 або -1001234567890" />
+            </div>
+          </div>
+
+          ${detectedChatsHtml}
+
+          <div class="groomer-toggles-row">
+            <label class="toggle-label">
+              <input type="checkbox" id="tg-notify-cancel" ${tg.notifyCancelled ? 'checked' : ''} />
+              <span>Сповіщати про скасування клієнтом</span>
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" id="tg-notify-admin" ${tg.notifyAdminCreated ? 'checked' : ''} />
+              <span>Також сповіщати про записи, створені адміном вручну</span>
+            </label>
+          </div>
+
+          ${tg.lastError ? `<div class="tg-error-box">Остання помилка доставки: ${escapeHtml(tg.lastError)}</div>` : ''}
+
+          <div style="display:flex; flex-wrap:wrap; gap:8px; justify-content:space-between; align-items:center;">
+            <div style="display:flex; flex-wrap:wrap; gap:8px;">
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-tg-detect">🔍 Знайти чати (після /start)</button>
+              <button type="button" class="btn btn-soft btn-sm" id="btn-tg-test">📨 Надіслати тест</button>
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm" id="btn-tg-save">Зберегти налаштування</button>
+          </div>
+
+          <div class="tg-status-line">
+            <span>Webhook (кнопки підтвердження): <strong>${tg.webhookActive ? '✅ Активний' : 'Очікує підключення HTTPS'}</strong></span>
+            ${tg.lastSentAt ? `<span>Останнє сповіщення: <strong class="tabular">${escapeHtml(new Date(tg.lastSentAt).toLocaleString('uk-UA'))}</strong></span>` : ''}
+          </div>
+        </form>
+      </div>`;
 
     root.innerHTML = `
+      ${telegramCardHtml}
+
       ${
         an
           ? `
@@ -2827,6 +2951,85 @@
           .join('')}
       </div>
     `;
+
+    // Telegram Bot Form Handlers
+    const tgForm = document.getElementById('tg-settings-form');
+    const saveTgSettings = async (extraChatId = null) => {
+      const chatsInput = document.getElementById('tg-chats');
+      let chatsText = chatsInput.value.trim();
+      if (extraChatId) {
+        const parts = chatsText
+          .split(/[\s,;]+/)
+          .map((x) => x.trim())
+          .filter(Boolean);
+        if (!parts.includes(extraChatId)) parts.push(extraChatId);
+        chatsText = parts.join(', ');
+        chatsInput.value = chatsText;
+      }
+
+      const tokenVal = document.getElementById('tg-token').value.trim();
+      const body = {
+        enabled: document.getElementById('tg-enabled').checked,
+        chatIds: chatsText,
+        notifyCancelled: document.getElementById('tg-notify-cancel').checked,
+        notifyAdminCreated: document.getElementById('tg-notify-admin').checked,
+      };
+      if (tokenVal) body.botToken = tokenVal;
+
+      const res = await api('/api/admin/telegram', { method: 'PUT', body });
+      state.telegram = res.config;
+      renderTab();
+      return res;
+    };
+
+    tgForm?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const res = await saveTgSettings();
+        const botName = res.config.botUsername ? ` (@${res.config.botUsername})` : '';
+        toast(`Налаштування Telegram-бота збережено${botName}!`, 'success');
+      } catch (err) {
+        toast(err.message || 'Помилка збереження Telegram-бота', 'error');
+      }
+    });
+
+    root.querySelectorAll('[data-add-tg-chat]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          await saveTgSettings(btn.dataset.addTgChat);
+          toast('Чат додано до списку отримувачів!', 'success');
+        } catch (err) {
+          toast(err.message || 'Не вдалося додати чат', 'error');
+        }
+      });
+    });
+
+    document.getElementById('btn-tg-detect')?.addEventListener('click', async () => {
+      try {
+        const res = await api('/api/admin/telegram/detect-chats', { method: 'POST' });
+        if (state.telegram) state.telegram.seenChats = res.chats || [];
+        renderTab();
+        if (res.chats?.length) {
+          toast(`Знайдено чатів: ${res.chats.length}. Натисніть «+ Додати» поруч із потрібним.`, 'success');
+        } else {
+          toast('Чатів поки не знайдено. Надішліть /start своєму боту в Telegram і спробуйте ще раз.', 'info');
+        }
+      } catch (err) {
+        toast(err.message || 'Не вдалося знайти чати', 'error');
+      }
+    });
+
+    document.getElementById('btn-tg-test')?.addEventListener('click', async () => {
+      try {
+        const res = await api('/api/admin/telegram/test', { method: 'POST' });
+        const fresh = await api('/api/admin/telegram');
+        state.telegram = fresh.config;
+        renderTab();
+        toast(`Тестове повідомлення надіслано (чатів: ${res.sentCount})!`, 'success');
+      } catch (err) {
+        toast(err.message || 'Не вдалося надіслати тест', 'error');
+      }
+    });
 
     root.querySelectorAll('.salon-edit-form').forEach((form) => {
       form.addEventListener('submit', async (e) => {

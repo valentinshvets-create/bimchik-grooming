@@ -1,17 +1,20 @@
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
+const http = require('node:http');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { computePriceQuote, addDays, getDayOfWeek, getKyivNow } = require('../src/slots');
 
 let serverProc;
+let mockTgServer;
+let tgCalls = [];
 let tmpDir;
 let baseUrl;
 
-async function req(urlPath, { method = 'GET', body, cookie } = {}) {
-  const headers = {};
+async function req(urlPath, { method = 'GET', body, cookie, headers: extraHeaders } = {}) {
+  const headers = { ...(extraHeaders || {}) };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (cookie) headers.Cookie = cookie;
   const res = await fetch(`${baseUrl}${urlPath}`, {
@@ -45,12 +48,54 @@ function nextWeekday(targetDow) {
 
 describe('BIMCHIK Booking Engine & API Regression Suite', () => {
   before(async () => {
+    // Local mock Telegram Bot API server
+    mockTgServer = http.createServer((request, response) => {
+      let raw = '';
+      request.on('data', (chunk) => (raw += chunk));
+      request.on('end', () => {
+        let payload = {};
+        try {
+          payload = raw ? JSON.parse(raw) : {};
+        } catch {}
+        const match = /^\/bot([^/]+)\/([^/?]+)/.exec(request.url || '');
+        const token = match ? match[1] : '';
+        const method = match ? match[2] : '';
+        tgCalls.push({ token, method, payload });
+
+        response.setHeader('Content-Type', 'application/json');
+        if (token === 'invalid-token') {
+          response.statusCode = 401;
+          return response.end(JSON.stringify({ ok: false, error_code: 401, description: 'Unauthorized' }));
+        }
+        if (method === 'getMe') {
+          return response.end(
+            JSON.stringify({ ok: true, result: { id: 1001, is_bot: true, first_name: 'BIMCHIK Bot', username: 'bimchik_test_bot' } })
+          );
+        }
+        if (method === 'sendMessage') {
+          return response.end(
+            JSON.stringify({ ok: true, result: { message_id: 500 + tgCalls.length, chat: { id: Number(payload.chat_id) } } })
+          );
+        }
+        return response.end(JSON.stringify({ ok: true, result: true }));
+      });
+    });
+
+    await new Promise((resolve) => mockTgServer.listen(0, '127.0.0.1', resolve));
+    const tgPort = mockTgServer.address().port;
+
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bimchik-test-'));
     const port = 3460 + Math.floor(Math.random() * 200);
     baseUrl = `http://127.0.0.1:${port}`;
     serverProc = spawn(process.execPath, ['src/server.js'], {
       cwd: path.join(__dirname, '..'),
-      env: { ...process.env, PORT: String(port), DATA_DIR: tmpDir, SESSION_SECRET: 'test-secret-123' },
+      env: {
+        ...process.env,
+        PORT: String(port),
+        DATA_DIR: tmpDir,
+        SESSION_SECRET: 'test-secret-123',
+        TELEGRAM_API_BASE: `http://127.0.0.1:${tgPort}`,
+      },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 
@@ -66,6 +111,7 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
 
   after(() => {
     if (serverProc) serverProc.kill('SIGTERM');
+    if (mockTgServer) mockTgServer.close();
     if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
@@ -1031,5 +1077,176 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
     assert.equal(catDarRes.status, 201);
     assert.equal(catDarRes.json.booking.total_price, catSvc.price_master);
     assert.equal(catDarRes.json.booking.price_display, `${catSvc.price_master} грн`);
+  });
+
+  it('configures Telegram bot, discovers chats via /start, sends new booking & cancel alerts, and handles inline confirm button', async () => {
+    tgCalls = [];
+    const aLogin = await req('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'admin', password: 'bimchik2026' },
+    });
+    assert.equal(aLogin.status, 200);
+    const aCookie = aLogin.setCookie[0].split(';')[0];
+
+    // 1. Invalid token is rejected
+    const badSave = await req('/api/admin/telegram', {
+      method: 'PUT',
+      cookie: aCookie,
+      body: { enabled: true, botToken: 'invalid-token', chatIds: '' },
+    });
+    assert.equal(badSave.status, 400);
+
+    // 2. Valid token verifies via getMe and registers webhook with secret_token
+    const saveRes = await req('/api/admin/telegram', {
+      method: 'PUT',
+      cookie: aCookie,
+      body: {
+        enabled: true,
+        botToken: '123456789:AAH_VALID_TEST_TOKEN',
+        chatIds: '',
+        publicBaseUrl: 'https://bimchik.com.ua',
+      },
+    });
+    assert.equal(saveRes.status, 200);
+    assert.equal(saveRes.json.config.botUsername, 'bimchik_test_bot');
+    assert.equal(saveRes.json.config.webhookActive, true);
+    assert.equal(saveRes.json.config.hasToken, true);
+    assert.ok(!JSON.stringify(saveRes.json).includes('AAH_VALID_TEST_TOKEN'), 'Full token must never be returned');
+
+    const whCall = tgCalls.find((c) => c.method === 'setWebhook');
+    assert.ok(whCall, 'setWebhook must be called');
+    assert.equal(whCall.payload.url, 'https://bimchik.com.ua/api/telegram/webhook');
+    const secretToken = whCall.payload.secret_token;
+    assert.ok(secretToken && secretToken.length >= 16);
+
+    // 3. Webhook rejects requests with missing/wrong secret token (403)
+    const badWh = await req('/api/telegram/webhook', {
+      method: 'POST',
+      headers: { 'x-telegram-bot-api-secret-token': 'wrong-secret' },
+      body: { message: { chat: { id: 987654321, type: 'private', first_name: 'Валентин' }, text: '/start' } },
+    });
+    assert.equal(badWh.status, 403);
+
+    // 4. Valid /start via webhook replies with Chat ID & saves chat for auto-detect
+    const startWh = await req('/api/telegram/webhook', {
+      method: 'POST',
+      headers: { 'x-telegram-bot-api-secret-token': secretToken },
+      body: {
+        message: {
+          chat: { id: 987654321, type: 'private', first_name: 'Валентин', username: 'valentin_owner' },
+          text: '/start',
+        },
+      },
+    });
+    assert.equal(startWh.status, 200);
+    const startReply = tgCalls.find((c) => c.method === 'sendMessage' && String(c.payload.chat_id) === '987654321');
+    assert.ok(startReply && startReply.payload.text.includes('987654321'));
+
+    const detectRes = await req('/api/admin/telegram/detect-chats', { method: 'POST', cookie: aCookie });
+    assert.equal(detectRes.status, 200);
+    assert.ok(detectRes.json.chats.some((c) => c.id === '987654321' && c.title === 'Валентин'));
+
+    // 5. Admin saves discovered chat ID & sends test message
+    const saveChat = await req('/api/admin/telegram', {
+      method: 'PUT',
+      cookie: aCookie,
+      body: { enabled: true, chatIds: '987654321', notifyCancelled: true },
+    });
+    assert.equal(saveChat.status, 200);
+    assert.deepEqual(saveChat.json.config.chatIds, ['987654321']);
+
+    tgCalls = [];
+    const testRes = await req('/api/admin/telegram/test', { method: 'POST', cookie: aCookie });
+    assert.equal(testRes.status, 200);
+    assert.equal(testRes.json.sentCount, 1);
+    assert.ok(tgCalls.some((c) => c.method === 'sendMessage' && c.payload.text.includes('Тестове сповіщення')));
+
+    // 6. Client books online -> Telegram receives formatted booking alert with inline Confirm/Cancel buttons
+    tgCalls = [];
+    const boot = await req('/api/bootstrap');
+    const york = boot.json.services.find((s) => s.breed_name === 'Йорк' && s.weight_label === 'до 4 кг');
+    const alina = boot.json.groomers.find((g) => g.slug === 'alina');
+    const friday = nextWeekday(5);
+
+    const bkRes = await req('/api/bookings', {
+      method: 'POST',
+      body: {
+        salonId: 1,
+        groomerId: alina.id,
+        date: friday,
+        startMin: 900, // 15:00
+        petType: 'dog',
+        petName: 'Луна',
+        serviceId: york.id,
+        clientName: 'Марія ТГ',
+        clientPhone: '+380971110099',
+        clientInstagram: '@maria.luna',
+        clientNotes: 'Любить смаколики',
+      },
+    });
+    assert.equal(bkRes.status, 201);
+    const bk = bkRes.json.booking;
+
+    // Wait briefly for fire-and-forget notification
+    for (let i = 0; i < 20 && !tgCalls.some((c) => c.method === 'sendMessage'); i++) {
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    const notifCall = tgCalls.find((c) => c.method === 'sendMessage');
+    assert.ok(notifCall, 'New booking must trigger Telegram sendMessage');
+    assert.equal(String(notifCall.payload.chat_id), '987654321');
+    assert.ok(notifCall.payload.text.includes(bk.booking_code));
+    assert.ok(notifCall.payload.text.includes('15:00'));
+    assert.ok(notifCall.payload.text.includes('Марія ТГ'));
+    assert.ok(notifCall.payload.text.includes('https://www.instagram.com/maria.luna/'));
+    assert.equal(notifCall.payload.reply_markup.inline_keyboard[0][0].callback_data, `confirm:${bk.id}`);
+    assert.equal(notifCall.payload.reply_markup.inline_keyboard[0][1].callback_data, `cancel:${bk.id}`);
+
+    // 7. Unauthorized chat cannot confirm via callback_query
+    tgCalls = [];
+    const unauthCb = await req('/api/telegram/webhook', {
+      method: 'POST',
+      headers: { 'x-telegram-bot-api-secret-token': secretToken },
+      body: {
+        callback_query: {
+          id: 'cb-unauth',
+          data: `confirm:${bk.id}`,
+          message: { message_id: 777, chat: { id: 111222333 } },
+        },
+      },
+    });
+    assert.equal(unauthCb.status, 200);
+    assert.ok(tgCalls.some((c) => c.method === 'answerCallbackQuery' && c.payload.show_alert === true));
+    const checkStillPending = await req(`/api/bookings/lookup?q=${bk.booking_code}`);
+    assert.equal(checkStillPending.json.bookings[0].status, 'pending');
+
+    // 8. Authorized chat confirms booking directly from Telegram inline button
+    tgCalls = [];
+    const authCb = await req('/api/telegram/webhook', {
+      method: 'POST',
+      headers: { 'x-telegram-bot-api-secret-token': secretToken },
+      body: {
+        callback_query: {
+          id: 'cb-ok',
+          data: `confirm:${bk.id}`,
+          message: { message_id: 777, chat: { id: 987654321 } },
+        },
+      },
+    });
+    assert.equal(authCb.status, 200);
+    assert.ok(tgCalls.some((c) => c.method === 'answerCallbackQuery' && c.payload.text.includes('підтверджено')));
+    assert.ok(tgCalls.some((c) => c.method === 'editMessageText' && c.payload.text.includes('Запис підтверджено')));
+    const checkConfirmed = await req(`/api/bookings/lookup?q=${bk.booking_code}`);
+    assert.equal(checkConfirmed.json.bookings[0].status, 'confirmed');
+
+    // 9. Client cancellation triggers Telegram cancellation alert
+    tgCalls = [];
+    const cancelRes = await req(`/api/bookings/${bk.booking_code}/cancel`, { method: 'POST' });
+    assert.equal(cancelRes.status, 200);
+    for (let i = 0; i < 20 && !tgCalls.some((c) => c.method === 'sendMessage'); i++) {
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    const cancelMsg = tgCalls.find((c) => c.method === 'sendMessage');
+    assert.ok(cancelMsg && cancelMsg.payload.text.includes('Клієнт скасував запис'));
+    assert.ok(cancelMsg.payload.text.includes(bk.booking_code));
   });
 });

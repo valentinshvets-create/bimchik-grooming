@@ -1596,6 +1596,7 @@ body.panel-page {
 .toggle-label input {
   width: 17px;
   height: 17px;
+  flex-shrink: 0;
   accent-color: var(--sky-500);
 }
 
@@ -2336,4 +2337,80 @@ body.panel-page {
   font-size: 0.76rem;
 }
 
+/* Telegram Bot Settings Card */
+.tg-card {
+  border-color: var(--sky-300);
+  background: linear-gradient(180deg, #ffffff 0%, #f6fbff 100%);
+}
 
+.tg-steps {
+  margin: 0;
+  padding: 12px 14px 12px 30px;
+  border-radius: var(--radius-sm);
+  background: var(--sky-50);
+  border: 1px solid var(--line);
+  font-size: 0.82rem;
+  color: var(--ink-700);
+  display: grid;
+  gap: 5px;
+  line-height: 1.45;
+}
+
+.tg-form-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+}
+
+.tg-detected-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tg-chat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  border: 1.5px solid var(--line-strong);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink-900);
+}
+
+.tg-chat-chip button {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--sky-100);
+  color: var(--sky-700);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.tg-chat-chip button:hover {
+  background: var(--sky-500);
+  color: #fff;
+}
+
+.tg-status-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  font-size: 0.78rem;
+  color: var(--ink-500);
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.tg-error-box {
+  padding: 8px 12px;
+  border-radius: var(--radius-xs);
+  background: var(--rose-100);
+  color: var(--rose-600);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
