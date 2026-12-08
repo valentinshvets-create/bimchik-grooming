@@ -153,14 +153,52 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
     assert.equal(bk.total_price, 1050 + 350);
     assert.equal(bk.duration_min, 150);
 
-    // Overlapping slot for the same groomer must return 409 Conflict
-    const conflictRes = await req('/api/bookings', {
+    // Non-fixed slot time (e.g. 11:00 = 660) must be rejected with 400
+    const badTimeRes = await req('/api/bookings', {
       method: 'POST',
       body: {
         salonId: 1,
         groomerId: alina.id,
         date: wednesday,
         startMin: 660,
+        petType: 'dog',
+        serviceId: york.id,
+        clientName: 'Невалідний Час',
+        clientPhone: '+380979998800',
+      },
+    });
+    assert.equal(badTimeRes.status, 400);
+
+    // Availability for Alina on Wednesday must expose ONLY 10:00 (busy), 12:30 (free), 15:00 (free)
+    const alinaSlots = await req(
+      `/api/availability/slots?salonId=1&date=${wednesday}&durationMin=120&petType=dog&groomerId=${alina.id}`
+    );
+    assert.equal(alinaSlots.status, 200);
+    assert.deepEqual(
+      alinaSlots.json.slots.map((s) => s.time),
+      ['10:00', '12:30', '15:00']
+    );
+    assert.equal(alinaSlots.json.slots[0].available, false, '10:00 should be busy after booking');
+    assert.equal(alinaSlots.json.slots[1].available, true, '12:30 should stay free');
+    assert.equal(alinaSlots.json.slots[2].available, true, '15:00 should stay free');
+
+    // Saturday working master also exposes all 3 fixed slots: 10:00, 12:30, 15:00
+    const saturday = nextWeekday(6);
+    const satSlots = await req(`/api/availability/slots?salonId=1&date=${saturday}&durationMin=120&petType=dog`);
+    assert.equal(satSlots.status, 200);
+    assert.deepEqual(
+      satSlots.json.slots.map((s) => s.time),
+      ['10:00', '12:30', '15:00']
+    );
+
+    // Same fixed slot for the same groomer must return 409 Conflict
+    const conflictRes = await req('/api/bookings', {
+      method: 'POST',
+      body: {
+        salonId: 1,
+        groomerId: alina.id,
+        date: wednesday,
+        startMin: 600,
         petType: 'dog',
         serviceId: york.id,
         clientName: 'Другий Клієнт',
@@ -510,7 +548,7 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
         salonId: 1,
         groomerId: alina.id,
         date: thursday,
-        startMin: 660,
+        startMin: 750,
         petType: 'dog',
         petName: 'Оскар',
         serviceId: york.id,
@@ -705,12 +743,20 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
         avatarColor: '#8E24AA',
         handlesCats: true,
         handlesLargeDogs: false,
+        handlesTrimming: true,
         photoDataUrl: tinyPngDataUrl,
       },
     });
     assert.equal(createG.status, 201);
     const gid = createG.json.id;
     assert.ok(createG.json.photo_url.startsWith('/uploads/groomers/'));
+
+    // Verify handles_trimming is exposed in bootstrap (for both Kateryna seed & new groomer)
+    const bootWithOlga = await req('/api/bootstrap');
+    const olgaBoot = bootWithOlga.json.groomers.find((g) => g.id === gid);
+    const katBoot = bootWithOlga.json.groomers.find((g) => g.slug === 'kateryna');
+    assert.equal(olgaBoot.handles_trimming, 1);
+    assert.equal(katBoot.handles_trimming, 1);
 
     // Verify uploaded photo is served via HTTP 200
     const imgRes = await fetch(`${baseUrl}${createG.json.photo_url}`);
@@ -724,7 +770,7 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
     });
     assert.equal(gLogin1.status, 200);
 
-    // 2. Edit groomer profile, username, password, and clear photo
+    // 2. Edit groomer profile, username, password, trimming flag, and clear photo
     const patchG = await req(`/api/admin/groomers/${gid}`, {
       method: 'PATCH',
       cookie: aCookie,
@@ -736,6 +782,7 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
         password: 'secret2',
         instagram: '@olga_top',
         bio: 'Оновлене біо',
+        handles_trimming: false,
         clear_photo: true,
       },
     });
@@ -744,6 +791,7 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
     assert.equal(patchG.json.groomer.name, 'Ольга Оновлена');
     assert.equal(patchG.json.groomer.username, 'olga_renamed');
     assert.equal(patchG.json.groomer.instagram, '@olga_top');
+    assert.equal(patchG.json.groomer.handles_trimming, 0);
 
     // Old login fails, new login succeeds
     const gLoginOld = await req('/api/auth/login', {

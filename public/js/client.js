@@ -410,6 +410,7 @@
               <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
                 ${tierBadge(g.tier)}
                 ${g.handles_cats ? '<span class="tag-pill cat">Котомайстер</span>' : ''}
+                ${g.handles_trimming ? '<span class="tag-pill trimming">Тримінг</span>' : ''}
               </div>
             </div>
           </div>
@@ -849,6 +850,8 @@
                   <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                     <strong>${escapeHtml(g.name)}</strong>
                     ${tierBadge(g.tier)}
+                    ${g.handles_cats ? '<span class="tag-pill cat">Котомайстер</span>' : ''}
+                    ${g.handles_trimming ? '<span class="tag-pill trimming">Тримінг</span>' : ''}
                   </div>
                   <div style="font-size:0.76rem; color:var(--ink-500); margin-top:2px;">${escapeHtml(g.specialties)}</div>
                 </div>
@@ -937,6 +940,9 @@
   function renderStep3(body) {
     const b = state.booking;
     const todayStr = state.kyivNow?.date;
+    const salon = state.salons.find((s) => s.id === b.salonId) || state.salons[0];
+    const salonPhone = salon?.phone || '+38 (097) 093-26-97';
+    const salonTelHref = `tel:${salonPhone.replace(/[^\d+]/g, '')}`;
 
     const dateStripHtml = b.daysSummary
       .map((d) => {
@@ -971,7 +977,7 @@
               (s) => `
             <button type="button" class="slot-btn ${b.startMin === s.startMin ? 'selected' : ''}" data-pick-slot="${s.startMin}" data-slot-time="${s.time}" ${s.available ? '' : 'disabled'}>
               <span class="tabular">${s.time}</span>
-              ${s.available && b.groomerId === 'any' ? `<small>${s.groomerCount} майстр.</small>` : ''}
+              ${s.available && b.groomerId === 'any' ? `<small>${s.groomerCount} майстр.</small>` : !s.available ? '<small>зайнято</small>' : ''}
             </button>`
             )
             .join('')}
@@ -986,6 +992,15 @@
       `;
     }
 
+    const helpNoteHtml = `
+      <div class="slot-help-note" id="slot-help-note">
+        <p>Якщо не знайшли для себе зручного віконця — подзвоніть нам або напишіть у інстаграм. Спробуємо допомогти</p>
+        <div class="slot-help-actions">
+          <a href="${escapeHtml(salonTelHref)}" class="slot-help-chip">📞 ${escapeHtml(salonPhone)}</a>
+          <a href="https://www.instagram.com/bimchik.ua" target="_blank" rel="noopener" class="slot-help-chip is-ig">Instagram @bimchik.ua</a>
+        </div>
+      </div>`;
+
     body.innerHTML = `
       <div class="field">
         <label>Оберіть дату візиту</label>
@@ -995,6 +1010,7 @@
       <div class="field">
         <label>Вільний час · ${escapeHtml(formatDateHuman(b.date, todayStr))}</label>
         ${slotsHtml}
+        ${helpNoteHtml}
       </div>
     `;
 

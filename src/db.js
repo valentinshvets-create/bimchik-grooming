@@ -43,6 +43,7 @@ function initDb() {
       specialties TEXT DEFAULT '',
       handles_cats INTEGER DEFAULT 0,
       handles_large_dogs INTEGER DEFAULT 1,
+      handles_trimming INTEGER DEFAULT 0,
       primary_salon_id INTEGER REFERENCES salons(id),
       avatar_color TEXT DEFAULT '#28A9E0',
       photo_url TEXT DEFAULT '',
@@ -192,6 +193,12 @@ function migrateGroomersSchema(db) {
   if (!cols.has('photo_url')) {
     db.exec("ALTER TABLE groomers ADD COLUMN photo_url TEXT DEFAULT ''");
   }
+  if (!cols.has('handles_trimming')) {
+    db.exec('ALTER TABLE groomers ADD COLUMN handles_trimming INTEGER DEFAULT 0');
+    db.exec(
+      "UPDATE groomers SET handles_trimming = 1 WHERE specialties LIKE '%Тримінг%' OR specialties LIKE '%тримінг%' OR bio LIKE '%тримінг%'"
+    );
+  }
 }
 
 function migrateBookingsSchema(db) {
@@ -322,6 +329,7 @@ function seedIfEmpty(db) {
       '@bimchik.ua',
       3
     ).lastInsertRowid;
+    db.prepare('UPDATE groomers SET handles_trimming = 1 WHERE id = ?').run(gKateryna);
 
     const gAlina = insertGroomer.run(
       'alina',

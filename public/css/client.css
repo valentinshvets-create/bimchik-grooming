@@ -731,6 +731,12 @@ body.client-page {
   border-color: transparent;
 }
 
+.tag-pill.trimming {
+  background: var(--indigo-100);
+  color: var(--indigo-600);
+  border-color: transparent;
+}
+
 /* Highlights: Ozone SPA, School, Charity */
 .feature-cards {
   display: grid;
@@ -1450,27 +1456,22 @@ body.client-page {
 .slots-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-}
-
-@media (min-width: 480px) {
-  .slots-grid {
-    grid-template-columns: repeat(4, 1fr);
-  }
+  gap: 10px;
 }
 
 .slot-btn {
-  min-height: 46px;
-  padding: 8px 6px;
+  min-height: 54px;
+  padding: 10px 8px;
   border-radius: var(--radius-sm);
   border: 1.5px solid var(--line-strong);
   background: var(--surface);
   font-weight: 800;
-  font-size: 0.92rem;
+  font-size: 0.98rem;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 2px;
   transition: all 0.14s ease;
 }
 
@@ -1495,9 +1496,67 @@ body.client-page {
 }
 
 .slot-btn small {
-  font-size: 0.65rem;
+  font-size: 0.67rem;
   font-weight: 600;
-  opacity: 0.78;
+  opacity: 0.8;
+  text-decoration: none;
+}
+
+.slot-help-note {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--sky-50);
+  border: 1.5px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.slot-help-note p {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--ink-700);
+  font-weight: 600;
+}
+
+.slot-help-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.slot-help-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink-900);
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.slot-help-chip:hover {
+  border-color: var(--sky-500);
+  background: var(--sky-100);
+  color: var(--sky-700);
+}
+
+.slot-help-chip.is-ig {
+  color: #c13584;
+  border-color: rgba(193, 53, 132, 0.28);
+}
+
+.slot-help-chip.is-ig:hover {
+  background: #fdf2f8;
+  border-color: #c13584;
+  color: #a6266e;
 }
 
 .summary-box {

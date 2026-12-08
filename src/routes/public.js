@@ -1,6 +1,7 @@
 const express = require('express');
 const crypto = require('node:crypto');
 const {
+  FIXED_SLOT_STARTS,
   getKyivNow,
   addDays,
   minutesToTime,
@@ -168,8 +169,8 @@ function createPublicRouter(db) {
     if (!salonId || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
       return res.status(400).json({ error: 'Оберіть салон та дату візиту' });
     }
-    if (!Number.isFinite(startMin) || startMin < 480 || startMin > 1260) {
-      return res.status(400).json({ error: 'Оберіть коректний час візиту' });
+    if (!Number.isFinite(startMin) || !FIXED_SLOT_STARTS.includes(startMin)) {
+      return res.status(400).json({ error: 'Оберіть один із доступних слотів: 10:00, 12:30 або 15:00' });
     }
     if (!clientName || clientName.length < 2) {
       return res.status(400).json({ error: "Введіть ваше ім'я" });

@@ -1,5 +1,6 @@
 const KYIV_TZ = 'Europe/Kyiv';
 const SLOT_STEP_MIN = 30;
+const FIXED_SLOT_STARTS = [600, 750, 900]; // 10:00, 12:30, 15:00
 const SAME_DAY_LEAD_MIN = 30;
 
 function getKyivNow() {
@@ -161,7 +162,8 @@ function getGroomerBusyIntervals(db, groomerId, dateStr, excludeBookingId = null
 function isGroomerFree(db, groomerId, salonId, dateStr, startMin, endMin, excludeBookingId = null) {
   const shift = getGroomerShiftForDate(db, groomerId, dateStr);
   if (!shift || Number(shift.salon_id) !== Number(salonId)) return false;
-  if (startMin < shift.start_min || endMin > shift.end_min) return false;
+  const isFixedSlot = FIXED_SLOT_STARTS.includes(Number(startMin));
+  if (!isFixedSlot && (startMin < shift.start_min || endMin > shift.end_min)) return false;
 
   const busy = getGroomerBusyIntervals(db, groomerId, dateStr, excludeBookingId);
   for (const item of busy) {
@@ -308,8 +310,6 @@ function getAvailableSlots(
     return { date: dateStr, slots: [], workingGroomers: [] };
   }
 
-  const minShiftStart = Math.min(...eligible.map((g) => g.shift.start_min));
-  const maxShiftEnd = Math.max(...eligible.map((g) => g.shift.end_min));
   const busyByGroomer = new Map();
   for (const g of eligible) {
     busyByGroomer.set(g.id, getGroomerBusyIntervals(db, g.id, dateStr, excludeBookingId));
@@ -319,14 +319,13 @@ function getAvailableSlots(
     !includePast && dateStr === kyivNow.date ? kyivNow.minutes + SAME_DAY_LEAD_MIN : -1;
 
   const slots = [];
-  for (let start = minShiftStart; start + durationMin <= maxShiftEnd; start += SLOT_STEP_MIN) {
+  for (const start of FIXED_SLOT_STARTS) {
     const end = start + durationMin;
     const isPast = start < minAllowedStart;
     const availableGroomers = [];
 
     if (!isPast) {
       for (const g of eligible) {
-        if (start < g.shift.start_min || end > g.shift.end_min) continue;
         const busy = busyByGroomer.get(g.id);
         const conflict = busy.some((b) => intervalsOverlap(start, end, b.start_min, b.end_min));
         if (!conflict) {
@@ -396,6 +395,7 @@ function getDaysAvailability(db, { salonId, startDate, days = 21, durationMin = 
 module.exports = {
   KYIV_TZ,
   SLOT_STEP_MIN,
+  FIXED_SLOT_STARTS,
   VALID_BOOKING_STATUSES,
   getKyivNow,
   addDays,

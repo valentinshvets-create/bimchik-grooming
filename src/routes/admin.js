@@ -792,6 +792,7 @@ function createAdminRouter(db) {
         : (b.handlesLargeDogs ?? b.handles_large_dogs)
         ? 1
         : 0;
+    const handlesTrimming = (b.handlesTrimming ?? b.handles_trimming) ? 1 : 0;
     const photoDataUrl = b.photoDataUrl ?? b.photo_data_url ?? '';
     let savedPhotoUrl = '';
 
@@ -813,9 +814,9 @@ function createAdminRouter(db) {
         .prepare(
           `INSERT INTO groomers (
              slug, name, tier, role_title, bio, specialties,
-             handles_cats, handles_large_dogs, primary_salon_id,
+             handles_cats, handles_large_dogs, handles_trimming, primary_salon_id,
              avatar_color, photo_url, instagram, sort_order
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, 99)`
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, 99)`
         )
         .run(
           slug,
@@ -826,6 +827,7 @@ function createAdminRouter(db) {
           String(b.specialties || '').trim(),
           handlesCats,
           handlesLargeDogs,
+          handlesTrimming,
           primarySalonId,
           validColor,
           instagram
@@ -848,9 +850,7 @@ function createAdminRouter(db) {
       );
       for (let d = 0; d <= 6; d++) {
         const isWorking = d === 0 ? 0 : 1;
-        const startMin = d === 6 ? 660 : 600;
-        const endMin = d === 6 ? 1020 : 1080;
-        ins.run(gid, d, primarySalonId, isWorking, startMin, endMin);
+        ins.run(gid, d, primarySalonId, isWorking, 600, 1080);
       }
 
       db.exec('COMMIT');
@@ -892,6 +892,14 @@ function createAdminRouter(db) {
           ? 1
           : 0
         : g.handles_large_dogs;
+    const nextHandlesTrimming =
+      b.handles_trimming !== undefined || b.handlesTrimming !== undefined
+        ? (b.handles_trimming ?? b.handlesTrimming)
+          ? 1
+          : 0
+        : g.handles_trimming
+        ? 1
+        : 0;
     const nextSalonId =
       b.primary_salon_id || b.primarySalonId
         ? Number(b.primary_salon_id ?? b.primarySalonId)
@@ -949,7 +957,7 @@ function createAdminRouter(db) {
       db.prepare(
         `UPDATE groomers
          SET name = ?, tier = ?, role_title = ?, bio = ?, specialties = ?,
-             instagram = ?, handles_cats = ?, handles_large_dogs = ?,
+             instagram = ?, handles_cats = ?, handles_large_dogs = ?, handles_trimming = ?,
              primary_salon_id = ?, avatar_color = ?, photo_url = ?, active = ?
          WHERE id = ?`
       ).run(
@@ -961,6 +969,7 @@ function createAdminRouter(db) {
         nextInstagram,
         nextHandlesCats,
         nextHandlesLarge,
+        nextHandlesTrimming,
         nextSalonId,
         nextColor,
         nextPhotoUrl,

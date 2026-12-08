@@ -2311,6 +2311,7 @@
                     <h3 style="margin:0; font-size:1.05rem;">${escapeHtml(g.name)}</h3>
                     ${tierBadge(g.tier)}
                     ${g.handles_cats ? '<span class="tag-pill cat">Котомайстер</span>' : ''}
+                    ${g.handles_trimming ? '<span class="tag-pill trimming">Тримінг</span>' : ''}
                   </div>
                   <div class="groomer-photo-btns">
                     <label class="btn btn-secondary btn-xs" style="cursor:pointer;">
@@ -2379,6 +2380,10 @@
               <label class="toggle-label">
                 <input type="checkbox" class="ge-large" ${g.handles_large_dogs !== 0 ? 'checked' : ''} />
                 <span>Працює з великими собаками</span>
+              </label>
+              <label class="toggle-label">
+                <input type="checkbox" class="ge-trimming" ${g.handles_trimming ? 'checked' : ''} />
+                <span>Тримінг</span>
               </label>
               <div class="groomer-color-row" style="margin-left:auto;">
                 <span style="font-size:0.78rem; font-weight:700; color:var(--ink-500);">Колір у календарі:</span>
@@ -2455,6 +2460,7 @@
           <div class="groomer-toggles-row">
             <label class="toggle-label"><input type="checkbox" id="ng-cats" /> <span>Працює з котами</span></label>
             <label class="toggle-label"><input type="checkbox" id="ng-large" checked /> <span>Працює з великими собаками</span></label>
+            <label class="toggle-label"><input type="checkbox" id="ng-trimming" /> <span>Тримінг</span></label>
             <div class="groomer-color-row" style="margin-left:auto;">
               <span style="font-size:0.78rem; font-weight:700; color:var(--ink-500);">Колір:</span>
               <input type="color" id="ng-color" class="input groomer-color-picker" value="${defaultNewColor}" />
@@ -2543,6 +2549,7 @@
           bio: form.querySelector('.ge-bio').value.trim(),
           handles_cats: form.querySelector('.ge-cats').checked,
           handles_large_dogs: form.querySelector('.ge-large').checked,
+          handles_trimming: form.querySelector('.ge-trimming').checked,
           avatar_color: colorInput.value,
         };
         if (stagedPhotoDataUrl) body.photo_data_url = stagedPhotoDataUrl;
@@ -2635,6 +2642,7 @@
             avatarColor: ngColor.value,
             handlesCats: document.getElementById('ng-cats').checked,
             handlesLargeDogs: document.getElementById('ng-large').checked,
+            handlesTrimming: document.getElementById('ng-trimming').checked,
             photoDataUrl: newPhotoDataUrl || undefined,
           },
         });
