@@ -210,7 +210,7 @@ function computePriceQuote(service, { mode = 'complex', tier = 'master', addons 
       basePrice = service.price_master || service.price_hygiene || 900;
     }
     if (isKitten && basePrice) {
-      basePrice = Math.round(basePrice * 0.75);
+      basePrice = Math.round(basePrice * 0.8);
     }
   } else {
     // dog_deshed or extra

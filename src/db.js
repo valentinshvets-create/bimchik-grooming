@@ -267,17 +267,26 @@ function migrateServicesCatalog(db) {
     }
   }
 
-  // Update legacy kitten -20% wording in cat service descriptions
+  // Keep cat service descriptions synced to 20% discount for babies under 4 months
   const catServices = db
     .prepare("SELECT id, description FROM services WHERE category = 'cat'")
     .all();
   const updateDesc = db.prepare('UPDATE services SET description = ? WHERE id = ?');
   for (const s of catServices) {
-    if (s.description && s.description.includes('Для кошенят знижка від -20%')) {
-      const nextDesc = s.description.replace(
-        /Для кошенят знижка від -20%\.?/g,
-        'Для малюків до 4 місяців діє знижка 25% (узгоджується з майстром).'
-      );
+    if (
+      s.description &&
+      (s.description.includes('Для кошенят знижка від -20%') ||
+        s.description.includes('Для малюків до 4 місяців діє знижка 25%'))
+    ) {
+      const nextDesc = s.description
+        .replace(
+          /Для кошенят знижка від -20%\.?/g,
+          'Для малюків до 4 місяців діє знижка 20% (узгоджується з майстром).'
+        )
+        .replace(
+          /Для малюків до 4 місяців діє знижка 25% \(узгоджується з майстром\)\.?/g,
+          'Для малюків до 4 місяців діє знижка 20% (узгоджується з майстром).'
+        );
       updateDesc.run(nextDesc, s.id);
     }
   }
@@ -660,7 +669,7 @@ function seedIfEmpty(db) {
     }
 
     // 5D. Грумінг для котів — Screenshot 213125
-    const catDesc = 'Вичісування, знежирення шерсті, купання, сушка, гігієнічний догляд, підрізання кігтів, чистка вушок, повторне вичісування. Для малюків до 4 місяців діє знижка 25% (узгоджується з майстром).';
+    const catDesc = 'Вичісування, знежирення шерсті, купання, сушка, гігієнічний догляд, підрізання кігтів, чистка вушок, повторне вичісування. Для малюків до 4 місяців діє знижка 20% (узгоджується з майстром).';
     const catRows = [
       ['Короткошерсті котики', 'до 5 кг', 750, 1100, 1200, 120],
       ['Короткошерсті котики', 'від 5 кг', 800, 1200, 1300, 120],

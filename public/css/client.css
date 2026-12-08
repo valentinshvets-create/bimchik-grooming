@@ -162,25 +162,39 @@ body.client-page {
 
 /* Hero Section */
 .hero {
-  padding: 20px 0 32px;
+  padding: 20px 0 18px;
 }
 
 @media (min-width: 861px) {
   .hero {
-    padding: 44px 0 56px;
+    padding: 46px 0 28px;
   }
 }
 
 .hero-grid {
   display: grid;
-  gap: 24px;
+  gap: 18px;
   align-items: center;
 }
 
+.hero-content {
+  max-width: 720px;
+}
+
 @media (min-width: 861px) {
-  .hero-grid {
-    grid-template-columns: 1.05fr 0.95fr;
-    gap: 44px;
+  .hero .hero-grid {
+    grid-template-columns: 1fr;
+    justify-items: center;
+    text-align: center;
+  }
+  .hero .hero-lead {
+    margin-left: auto;
+    margin-right: auto;
+    max-width: 56ch;
+  }
+  .hero .hero-cta-row {
+    justify-content: center;
+    margin-bottom: 0;
   }
 }
 
@@ -216,7 +230,7 @@ body.client-page {
   display: grid;
   grid-template-columns: 1fr;
   gap: 10px;
-  margin-bottom: 20px;
+  margin-bottom: 8px;
 }
 
 @media (min-width: 480px) {

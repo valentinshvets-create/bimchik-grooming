@@ -106,10 +106,12 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
     assert.ok(homeRes.text.includes('Марини Швець'));
     assert.ok(!homeRes.text.includes('Марини Семенової'));
     assert.ok(!homeRes.text.includes('А у філії на'));
+    assert.ok(!homeRes.text.includes('hero-trust-strip'));
+    assert.ok(!homeRes.text.includes('btn-hero-quick-slot'));
     assert.ok(homeRes.text.includes('Детальніше про курс'));
     assert.ok(homeRes.text.includes('href="/school"'));
     assert.ok(homeRes.text.includes('Для малюків до 4 місяців'));
-    assert.ok(homeRes.text.includes('25%'));
+    assert.ok(homeRes.text.includes('20%'));
 
     const schoolRes = await req('/school');
     assert.ok(schoolRes.text.includes('Експрес курс'));
@@ -307,13 +309,13 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
     assert.equal(ov.json.salons.length, 2);
   });
 
-  it('computes accurate price quotes including baby -25% discount and trimming mode', () => {
+  it('computes accurate price quotes including baby -20% discount and trimming mode', () => {
     const catQuote = computePriceQuote(
       { category: 'cat', price_hygiene: 750, price_master: 1100, price_top: 1200, duration_min: 120 },
       { mode: 'complex', tier: 'top', isKitten: true }
     );
-    assert.equal(catQuote.totalPrice, 900);
-    assert.equal(catQuote.display, '900 грн');
+    assert.equal(catQuote.totalPrice, 960);
+    assert.equal(catQuote.display, '960 грн');
 
     const wireQuote = computePriceQuote(
       { category: 'dog_wire', price_master: 1200, price_trimming: 1600, duration_min: 120 },
@@ -942,7 +944,7 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
     assert.equal(booking.service_title, 'Чистка вушок');
 
     const catRow = memDb.prepare("SELECT description FROM services WHERE category = 'cat'").get();
-    assert.ok(catRow.description.includes('Для малюків до 4 місяців діє знижка 25% (узгоджується з майстром).'));
+    assert.ok(catRow.description.includes('Для малюків до 4 місяців діє знижка 20% (узгоджується з майстром).'));
     memDb.close();
   });
 

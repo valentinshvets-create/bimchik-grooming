@@ -21,7 +21,7 @@
     dog_wire:
       'Професійна стрижка або ручний тримінг для жорсткошерстих порід із повним гігієнічним доглядом.',
     cat:
-      'У повний комплекс для кота входить: вичісування, знежирення шерсті, купання, сушка, гігієна, кігті, чистка вушок, повторне вичісування (від 2-х годин). Для малюків до 4 місяців діє знижка 25% (узгоджується з майстром).',
+      'У повний комплекс для кота входить: вичісування, знежирення шерсті, купання, сушка, гігієна, кігті, чистка вушок, повторне вичісування (від 2-х годин). Для малюків до 4 місяців діє знижка 20% (узгоджується з майстром).',
     extra:
       'Окремі процедури, безпечне креативне фарбування та лікувально-профілактична озонотерапія (SPA).',
   };
@@ -96,7 +96,7 @@
       if (mode === 'comb' && service.price_hygiene) base = service.price_hygiene;
       else if (tier === 'top' && service.price_top) base = service.price_top;
       else base = service.price_master || service.price_hygiene || 900;
-      if (isKitten && base) base = Math.round(base * 0.75);
+      if (isKitten && base) base = Math.round(base * 0.8);
     } else {
       base = service.price_master || service.price_min || 0;
       if (service.price_max && service.price_max > base) {
@@ -631,9 +631,9 @@
           <label class="addon-row ${b.isKitten ? 'checked' : ''}" style="margin-top:6px;">
             <span class="addon-left">
               <input type="checkbox" id="chk-kitten" ${b.isKitten ? 'checked' : ''} />
-              <span><strong>Малюк до 4 місяців</strong> · знижка 25% (узгоджується з майстром)</span>
+              <span><strong>Малюк до 4 місяців</strong> · знижка 20% (узгоджується з майстром)</span>
             </span>
-            <strong style="color:var(--mint-600);">-25%</strong>
+            <strong style="color:var(--mint-600);">-20%</strong>
           </label>
         </div>`;
     }
@@ -1272,7 +1272,6 @@
   function bindGlobalEvents() {
     document.getElementById('btn-header-book').addEventListener('click', () => openBooking());
     document.getElementById('btn-hero-book').addEventListener('click', () => openBooking());
-    document.getElementById('btn-hero-quick-slot').addEventListener('click', () => openBooking());
     document.getElementById('btn-tabbar-book').addEventListener('click', () => openBooking());
     document.getElementById('btn-book-ozone').addEventListener('click', () => {
       const ozone = state.addons.find((a) => a.breed_name.toLowerCase().includes('озонова'));
