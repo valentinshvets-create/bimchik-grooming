@@ -159,12 +159,7 @@ function getGroomerBusyIntervals(db, groomerId, dateStr, excludeBookingId = null
   return [...bookings, ...blocks];
 }
 
-function isGroomerFree(db, groomerId, salonId, dateStr, startMin, endMin, excludeBookingId = null) {
-  const shift = getGroomerShiftForDate(db, groomerId, dateStr);
-  if (!shift || Number(shift.salon_id) !== Number(salonId)) return false;
-  const isFixedSlot = FIXED_SLOT_STARTS.includes(Number(startMin));
-  if (!isFixedSlot && (startMin < shift.start_min || endMin > shift.end_min)) return false;
-
+function isGroomerIntervalFree(db, groomerId, dateStr, startMin, endMin, excludeBookingId = null) {
   const busy = getGroomerBusyIntervals(db, groomerId, dateStr, excludeBookingId);
   for (const item of busy) {
     if (intervalsOverlap(startMin, endMin, item.start_min, item.end_min)) {
@@ -172,6 +167,15 @@ function isGroomerFree(db, groomerId, salonId, dateStr, startMin, endMin, exclud
     }
   }
   return true;
+}
+
+function isGroomerFree(db, groomerId, salonId, dateStr, startMin, endMin, excludeBookingId = null) {
+  const shift = getGroomerShiftForDate(db, groomerId, dateStr);
+  if (!shift || Number(shift.salon_id) !== Number(salonId)) return false;
+  const isFixedSlot = FIXED_SLOT_STARTS.includes(Number(startMin));
+  if (!isFixedSlot && (startMin < shift.start_min || endMin > shift.end_min)) return false;
+
+  return isGroomerIntervalFree(db, groomerId, dateStr, startMin, endMin, excludeBookingId);
 }
 
 /**
@@ -306,7 +310,39 @@ function getEligibleGroomers(db, { salonId, dateStr, petType = 'dog', groomerId 
 }
 
 /**
+ * Fetch manually added open booking slots ("віконця") for a salon + date, filtered by groomer/pet/service eligibility.
+ */
+function getCustomSlotsForDate(db, { salonId, dateStr, petType = 'dog', groomerId = null, service = null }) {
+  let rows = db
+    .prepare(
+      `SELECT cs.id, cs.salon_id, cs.groomer_id, cs.date, cs.start_min, cs.duration_min, cs.end_min, cs.note,
+              g.name, g.slug, g.tier, g.cat_tier, g.bio, g.specialties,
+              g.handles_cats, g.handles_large_dogs, g.avatar_color
+       FROM custom_slots cs
+       JOIN groomers g ON g.id = cs.groomer_id
+       WHERE cs.salon_id = ? AND cs.date = ? AND g.active = 1
+       ORDER BY cs.start_min ASC, g.sort_order ASC, cs.id ASC`
+    )
+    .all(Number(salonId), dateStr);
+
+  if (groomerId && groomerId !== 'any') {
+    rows = rows.filter((r) => Number(r.groomer_id) === Number(groomerId));
+  }
+  if (petType === 'cat') {
+    rows = rows.filter((r) => r.handles_cats === 1);
+  }
+  if (service && service.category === 'dog_complex' && service.price_top === 0) {
+    if (service.price_master || service.price_senior) {
+      rows = rows.filter((r) => r.tier !== 'top');
+    }
+  }
+  return rows;
+}
+
+/**
  * Compute all slots for a salon + date + duration + petType (+ optional groomerId, service).
+ * Merges the 3 fixed daily slots (10:00, 12:30, 15:00) for scheduled groomers with any manually
+ * added open windows (custom_slots) whose duration can accommodate the requested service.
  */
 function getAvailableSlots(
   db,
@@ -318,7 +354,15 @@ function getAvailableSlots(
   }
 
   const eligible = getEligibleGroomers(db, { salonId, dateStr, petType, groomerId, service });
-  if (!eligible.length) {
+  const fittingCustomSlots = getCustomSlotsForDate(db, {
+    salonId,
+    dateStr,
+    petType,
+    groomerId,
+    service,
+  }).filter((cs) => Number(cs.duration_min) >= Number(durationMin));
+
+  if (!eligible.length && !fittingCustomSlots.length) {
     return { date: dateStr, slots: [], workingGroomers: [] };
   }
 
@@ -326,26 +370,60 @@ function getAvailableSlots(
   for (const g of eligible) {
     busyByGroomer.set(g.id, getGroomerBusyIntervals(db, g.id, dateStr, excludeBookingId));
   }
+  for (const cs of fittingCustomSlots) {
+    if (!busyByGroomer.has(cs.groomer_id)) {
+      busyByGroomer.set(cs.groomer_id, getGroomerBusyIntervals(db, cs.groomer_id, dateStr, excludeBookingId));
+    }
+  }
 
   const minAllowedStart =
     !includePast && dateStr === kyivNow.date ? kyivNow.minutes + SAME_DAY_LEAD_MIN : -1;
 
+  const candidateStartSet = new Set();
+  if (eligible.length > 0) {
+    for (const s of FIXED_SLOT_STARTS) candidateStartSet.add(s);
+  }
+  for (const cs of fittingCustomSlots) {
+    candidateStartSet.add(Number(cs.start_min));
+  }
+  const candidateStarts = [...candidateStartSet].sort((a, b) => a - b);
+
   const slots = [];
-  for (const start of FIXED_SLOT_STARTS) {
+  for (const start of candidateStarts) {
     const end = start + durationMin;
     const isPast = start < minAllowedStart;
+    const isFixedStart = FIXED_SLOT_STARTS.includes(start);
     const availableGroomers = [];
+    const seenGroomerIds = new Set();
 
     if (!isPast) {
-      for (const g of eligible) {
-        const busy = busyByGroomer.get(g.id);
+      if (isFixedStart) {
+        for (const g of eligible) {
+          const busy = busyByGroomer.get(g.id) || [];
+          const conflict = busy.some((b) => intervalsOverlap(start, end, b.start_min, b.end_min));
+          if (!conflict) {
+            seenGroomerIds.add(g.id);
+            availableGroomers.push({
+              id: g.id,
+              name: g.name,
+              tier: g.tier,
+              avatar_color: g.avatar_color,
+            });
+          }
+        }
+      }
+
+      for (const cs of fittingCustomSlots) {
+        if (Number(cs.start_min) !== start || seenGroomerIds.has(cs.groomer_id)) continue;
+        const busy = busyByGroomer.get(cs.groomer_id) || [];
         const conflict = busy.some((b) => intervalsOverlap(start, end, b.start_min, b.end_min));
         if (!conflict) {
+          seenGroomerIds.add(cs.groomer_id);
           availableGroomers.push({
-            id: g.id,
-            name: g.name,
-            tier: g.tier,
-            avatar_color: g.avatar_color,
+            id: cs.groomer_id,
+            name: cs.name,
+            tier: cs.tier,
+            avatar_color: cs.avatar_color,
           });
         }
       }
@@ -358,22 +436,38 @@ function getAvailableSlots(
       endTime: minutesToTime(end),
       available: availableGroomers.length > 0,
       isPast,
+      isCustom: !isFixedStart,
       groomerCount: availableGroomers.length,
       availableGroomers,
+    });
+  }
+
+  const workingGroomers = eligible.map((g) => ({
+    id: g.id,
+    name: g.name,
+    tier: g.tier,
+    avatar_color: g.avatar_color,
+    shiftStart: minutesToTime(g.shift.start_min),
+    shiftEnd: minutesToTime(g.shift.end_min),
+  }));
+  const seenWorkingIds = new Set(workingGroomers.map((g) => g.id));
+  for (const cs of fittingCustomSlots) {
+    if (seenWorkingIds.has(cs.groomer_id)) continue;
+    seenWorkingIds.add(cs.groomer_id);
+    workingGroomers.push({
+      id: cs.groomer_id,
+      name: cs.name,
+      tier: cs.tier,
+      avatar_color: cs.avatar_color,
+      shiftStart: minutesToTime(cs.start_min),
+      shiftEnd: minutesToTime(cs.end_min),
     });
   }
 
   return {
     date: dateStr,
     slots,
-    workingGroomers: eligible.map((g) => ({
-      id: g.id,
-      name: g.name,
-      tier: g.tier,
-      avatar_color: g.avatar_color,
-      shiftStart: minutesToTime(g.shift.start_min),
-      shiftEnd: minutesToTime(g.shift.end_min),
-    })),
+    workingGroomers,
   };
 }
 
@@ -420,9 +514,11 @@ module.exports = {
   autoCompleteExpiredBookings,
   getGroomerShiftForDate,
   getGroomerBusyIntervals,
+  isGroomerIntervalFree,
   isGroomerFree,
   computePriceQuote,
   getEligibleGroomers,
+  getCustomSlotsForDate,
   getEffectiveTierForService,
   getAvailableSlots,
   getDaysAvailability,

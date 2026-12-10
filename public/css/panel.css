@@ -1039,6 +1039,53 @@ body.panel-page {
   color: #0f1318;
 }
 
+.btn-slot {
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1.5px solid #34d399;
+  box-shadow: var(--shadow-xs);
+}
+
+.btn-slot:hover:not(:disabled) {
+  background: #d1fae5;
+  border-color: #10b981;
+  color: #064e3b;
+}
+
+.btn-slot-solid {
+  background: linear-gradient(135deg, #10b981, #059669);
+  color: #fff;
+  border: none;
+  box-shadow: 0 4px 12px rgba(16, 185, 129, 0.28);
+}
+
+.btn-slot-solid:hover:not(:disabled) {
+  filter: brightness(1.05);
+}
+
+.slot-modal-info {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  border-left: 4px solid #10b981;
+  font-size: 0.8rem;
+  color: #065f46;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.slot-modal-preview {
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: #f0fdfa;
+  border: 1.5px dashed #34d399;
+  color: #047857;
+  font-size: 0.84rem;
+  font-weight: 800;
+  text-align: center;
+}
+
 .gcal-notes-list-strip {
   display: flex;
   flex-direction: column;
@@ -1066,6 +1113,32 @@ body.panel-page {
   background: rgba(18, 22, 28, 0.16);
 }
 
+.gcal-slot-list-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(135deg, #ecfdf5 0%, #f0fdfa 100%);
+  border: 1.5px dashed #10b981;
+  border-left: 4px solid var(--ev-bg, #10b981);
+  color: #065f46;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.gcal-slot-list-item:hover {
+  background: #d1fae5;
+}
+
+.gcal-slot-list-item.is-booked {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #475569;
+}
+
 /* Booking & Block Event Cards (Groomer-colored like Google Calendar) */
 .gcal-event {
   position: absolute;
@@ -1088,6 +1161,57 @@ body.panel-page {
   z-index: 7;
   filter: brightness(1.04);
   box-shadow: 0 6px 18px rgba(15, 42, 66, 0.24);
+}
+
+/* Manually added open booking slot ("Віконце") */
+.gcal-event.is-custom-slot {
+  background: linear-gradient(135deg, #ecfdf5 0%, #f0fdfa 100%);
+  color: #065f46;
+  border: 1.5px dashed #10b981;
+  border-left: 4px solid var(--ev-bg, #10b981);
+  text-shadow: none;
+  box-shadow: 0 2px 8px rgba(16, 185, 129, 0.14);
+  z-index: 2;
+}
+
+.gcal-event.is-custom-slot:hover {
+  z-index: 7;
+  background: #d1fae5;
+  filter: none;
+  box-shadow: 0 6px 16px rgba(16, 185, 129, 0.24);
+}
+
+.gcal-event.is-custom-slot.is-slot-booked {
+  background: #f1f5f9;
+  color: #475569;
+  border-color: #94a3b8;
+  opacity: 0.78;
+}
+
+.gcal-slot-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+
+.gcal-slot-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #10b981;
+  color: #fff;
+  font-size: 0.62rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.gcal-slot-pill.is-booked {
+  background: #64748b;
 }
 
 .gcal-event.is-confirmed {

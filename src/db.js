@@ -174,6 +174,19 @@ function initDb() {
       updated_at TEXT DEFAULT CURRENT_TIMESTAMP
     );
 
+    CREATE TABLE IF NOT EXISTS custom_slots (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      salon_id INTEGER NOT NULL REFERENCES salons(id),
+      groomer_id INTEGER NOT NULL REFERENCES groomers(id) ON DELETE CASCADE,
+      date TEXT NOT NULL,
+      start_min INTEGER NOT NULL,
+      duration_min INTEGER NOT NULL DEFAULT 120,
+      end_min INTEGER NOT NULL,
+      note TEXT DEFAULT '',
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+    );
+
     CREATE TABLE IF NOT EXISTS app_settings (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL DEFAULT '',
@@ -186,6 +199,8 @@ function initDb() {
     CREATE INDEX IF NOT EXISTS idx_time_blocks_groomer_date ON time_blocks(groomer_id, date);
     CREATE INDEX IF NOT EXISTS idx_monthly_sheet_date ON monthly_sheet_cells(date);
     CREATE INDEX IF NOT EXISTS idx_calendar_notes_date ON calendar_notes(date);
+    CREATE INDEX IF NOT EXISTS idx_custom_slots_date_salon ON custom_slots(date, salon_id);
+    CREATE INDEX IF NOT EXISTS idx_custom_slots_groomer_date ON custom_slots(groomer_id, date);
   `);
 
   migrateBookingsSchema(db);

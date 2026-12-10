@@ -377,6 +377,7 @@
           <button type="button" class="segment-btn ${state.viewMode === 'list' ? 'active' : ''}" data-view-mode="list">Список</button>
         </div>
         <button type="button" class="btn btn-primary btn-sm" id="btn-new-booking">+ Новий запис</button>
+        <button type="button" class="btn btn-slot btn-sm" id="btn-new-slot">+ Додати віконце</button>
         <button type="button" class="btn btn-note btn-sm" id="btn-new-note">+ Додати нотатку</button>
       </div>`;
 
@@ -532,6 +533,7 @@
     });
 
     document.getElementById('btn-new-booking').addEventListener('click', () => openBookingModal(null));
+    document.getElementById('btn-new-slot')?.addEventListener('click', () => openCustomSlotModal(null));
     document.getElementById('btn-new-note')?.addEventListener('click', () => openNoteModal(null));
     const fabBtn = document.getElementById('btn-fab-new');
     if (fabBtn) fabBtn.addEventListener('click', () => openBookingModal(null));
@@ -591,6 +593,16 @@
       });
     });
 
+    // Click manual open slot ("віконце") -> edit/delete modal
+    root.querySelectorAll('[data-edit-custom-slot]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const id = Number(el.dataset.editCustomSlot);
+        const slot = (cal.customSlots || []).find((cs) => cs.id === id);
+        if (slot) openCustomSlotModal(slot);
+      });
+    });
+
     // Click background calendar note -> edit/delete note modal
     root.querySelectorAll('[data-edit-note]').forEach((el) => {
       el.addEventListener('click', (e) => {
@@ -641,13 +653,17 @@
     const todayNum = parseUtcDate(cal.today).getUTCDate();
     const hlGid = state.highlightGroomerId;
 
-    // Determine vertical hour range (default 09:00..19:00, auto-expands if bookings or notes exist earlier/later)
+    // Determine vertical hour range (default 09:00..19:00, auto-expands if bookings, custom slots, or notes exist earlier/later)
     let startHour = 9;
     let endHour = 19;
     for (const d of days) {
       for (const b of d.bookings) {
         startHour = Math.min(startHour, Math.floor(b.start_min / 60));
         endHour = Math.max(endHour, Math.ceil(b.end_min / 60));
+      }
+      for (const cs of d.customSlots || []) {
+        startHour = Math.min(startHour, Math.floor(cs.start_min / 60));
+        endHour = Math.max(endHour, Math.ceil(cs.end_min / 60));
       }
       for (const n of d.notes || []) {
         startHour = Math.min(startHour, Math.floor(n.start_min / 60));
@@ -711,7 +727,7 @@
               </div>
               <div>
                 <strong style="display:block; font-size:0.94rem; color:var(--ink-900);">${escapeHtml(formatDateHuman(d.date, cal.today))}</strong>
-                <span style="font-size:0.74rem; color:var(--ink-500);">${d.bookings.length} записів · ${d.blocks.length} перерв${d.notes?.length ? ` · ${d.notes.length} нотаток` : ''}</span>
+                <span style="font-size:0.74rem; color:var(--ink-500);">${d.bookings.length} записів · ${d.blocks.length} перерв${d.customSlots?.length ? ` · ${d.customSlots.length} вікон.` : ''}${d.notes?.length ? ` · ${d.notes.length} нотаток` : ''}</span>
               </div>
             </div>
             <span class="gcal-swipe-hint">← свайп →</span>
@@ -834,9 +850,11 @@
             ? d.bookings
             : (d.allBookings || d.bookings).filter((bk) => bk.status === state.statusFilter);
         const dayBlocksSource = state.statusFilter === 'all' ? d.blocks : [];
+        const dayCustomSlotsSource = state.statusFilter === 'all' ? d.customSlots || [] : [];
 
         const combined = [
           ...dayBookingsSource.map((bk) => ({ kind: 'booking', ...bk })),
+          ...dayCustomSlotsSource.map((cs) => ({ kind: 'custom_slot', ...cs })),
           ...dayBlocksSource.map((bl) => ({ kind: 'block', ...bl })),
         ];
         const laidOut = layoutDayEvents(combined);
@@ -849,6 +867,45 @@
             const colWidthPct = 100 / ev.totalCols;
             const leftPct = ev.col * colWidthPct;
             const muted = hlGid && hlGid !== ev.groomer_id;
+
+            if (ev.kind === 'custom_slot') {
+              const salonNum = salonIdxMap.get(ev.salon_id) || 1;
+              const groomerColor = ev.groomer_color || '#10b981';
+              const firstName = (ev.groomer_name || '').split(' ')[0];
+              const statusLabel = ev.isBooked ? `Зайнято${ev.bookedByCode ? ` · ${ev.bookedByCode}` : ''}` : 'Доступне';
+              const tip = `${ev.isBooked ? 'Віконце (зайнято)' : 'Вільне віконце'} · ${ev.start_time}–${ev.end_time} (${ev.duration_min} хв) · Салон ${salonNum} · ${ev.groomer_name}${ev.note ? ` · ${ev.note}` : ''}`;
+
+              if (isWeek) {
+                return `
+                  <div class="gcal-event is-custom-slot ${ev.isBooked ? 'is-slot-booked' : ''} ${muted ? 'is-muted' : ''}"
+                       style="top:${top}px; height:${height}px; left:calc(${leftPct}% + 1px); width:calc(${colWidthPct}% - 2px); --ev-bg:${escapeHtml(groomerColor)};"
+                       data-edit-custom-slot="${ev.id}" title="${escapeHtml(tip)}">
+                    <div class="gcal-ev-title"><span class="gcal-slot-dot" style="background:${escapeHtml(groomerColor)};"></span>Віконце</div>
+                    <div class="gcal-ev-meta">${escapeHtml(firstName)} · ${ev.duration_min}хв</div>
+                    ${ev.isBooked && height >= 46 ? '<div style="margin-top:auto;"><span class="gcal-slot-pill is-booked">Зайнято</span></div>' : ''}
+                  </div>`;
+              }
+
+              return `
+                <div class="gcal-event is-custom-slot ${ev.isBooked ? 'is-slot-booked' : ''} ${muted ? 'is-muted' : ''}"
+                     style="top:${top}px; height:${height}px; left:calc(${leftPct}% + 2px); width:calc(${colWidthPct}% - 4px); --ev-bg:${escapeHtml(groomerColor)};"
+                     data-edit-custom-slot="${ev.id}" title="${escapeHtml(tip)}">
+                  <div class="gcal-ev-title">
+                    <span class="gcal-slot-dot" style="background:${escapeHtml(groomerColor)};"></span>
+                    <span>${ev.isBooked ? 'Віконце (зайнято)' : 'Відкрите віконце'} · ${escapeHtml(ev.start_time)}–${escapeHtml(ev.end_time)}</span>
+                  </div>
+                  <div class="gcal-ev-meta">С${salonNum} · ${escapeHtml(ev.groomer_name)} · ${ev.duration_min} хв</div>
+                  ${ev.note && height >= 76 ? `<div class="gcal-ev-meta">${escapeHtml(ev.note)}</div>` : ''}
+                  ${
+                    height >= 58
+                      ? `<div class="gcal-ev-sub">
+                          <span>Онлайн-запис</span>
+                          <span class="gcal-slot-pill ${ev.isBooked ? 'is-booked' : ''}">${escapeHtml(statusLabel)}</span>
+                        </div>`
+                      : ''
+                  }
+                </div>`;
+            }
 
             if (ev.kind === 'block') {
               return `
@@ -1170,6 +1227,28 @@
         </div>
       </div>`;
 
+    const dayCustomSlots = (cal.customSlots || []).filter((cs) => cs.date === state.selectedDate);
+    const customSlotsStripHtml = dayCustomSlots.length
+      ? `
+      <div class="gcal-notes-list-strip">
+        ${dayCustomSlots
+          .map(
+            (cs) => `
+          <button type="button" class="gcal-slot-list-item ${cs.isBooked ? 'is-booked' : ''}" data-edit-custom-slot="${cs.id}" style="--ev-bg:${escapeHtml(cs.groomer_color || '#10b981')};">
+            <div>
+              <div style="font-size:0.74rem; font-weight:800; display:flex; align-items:center; gap:6px; flex-wrap:wrap;" class="tabular">
+                <span class="gcal-slot-dot" style="background:${escapeHtml(cs.groomer_color || '#10b981')};"></span>
+                <span>${cs.isBooked ? 'Віконце (зайнято)' : 'Відкрите віконце'} · ${escapeHtml(cs.start_time)}–${escapeHtml(cs.end_time)} (${cs.duration_min} хв)</span>
+              </div>
+              <div style="font-size:0.84rem; font-weight:700; margin-top:2px;">📍 ${escapeHtml(cs.salon_short_name)} · ${escapeHtml(cs.groomer_name)}${cs.note ? ` · ${escapeHtml(cs.note)}` : ''}</div>
+            </div>
+            <span style="font-size:0.74rem; font-weight:700; opacity:0.8; white-space:nowrap;">Редагувати</span>
+          </button>`
+          )
+          .join('')}
+      </div>`
+      : '';
+
     const dayNotes = (cal.notes || []).filter((n) => n.date === state.selectedDate);
     const notesStripHtml = dayNotes.length
       ? `
@@ -1195,10 +1274,11 @@
         : cal.bookings.filter((bk) => bk.status === state.statusFilter);
 
     if (!filteredBookings.length) {
-      return `${listHeader}${notesStripHtml}<div class="empty-state"><h4>Записів за обраним фільтром немає</h4><p>Змініть фільтр статусу або натисніть «+ Новий запис», щоб додати візит вручну.</p></div>`;
+      return `${listHeader}${customSlotsStripHtml}${notesStripHtml}<div class="empty-state"><h4>Записів за обраним фільтром немає</h4><p>Змініть фільтр статусу або натисніть «+ Новий запис», щоб додати візит вручну.</p></div>`;
     }
     return `
       ${listHeader}
+      ${customSlotsStripHtml}
       ${notesStripHtml}
       <div class="booking-cards two-col">
         ${filteredBookings
@@ -1548,6 +1628,169 @@
         renderTab();
       } catch (err) {
         toast(err.message || 'Не вдалося видалити нотатку', 'error');
+      }
+    });
+  }
+
+  function openCustomSlotModal(slot = null, preset = {}) {
+    const modal = document.getElementById('admin-modal');
+    const title = document.getElementById('admin-modal-title');
+    const body = document.getElementById('admin-modal-body');
+
+    const salons = state.calendar?.salons || state.overview?.salons || [];
+    const groomers = state.groomers?.length ? state.groomers : state.calendar?.groomers || [];
+
+    const isEdit = Boolean(slot);
+    const defaultSalonId =
+      slot?.salon_id ||
+      preset.salonId ||
+      (state.salonId !== 'all' ? Number(state.salonId) : salons[0]?.id);
+    const defaultGroomerId = slot?.groomer_id || preset.groomerId || groomers[0]?.id;
+    const defaultDate = slot?.date || preset.date || state.selectedDate || state.today;
+    const defaultStart = slot?.start_time || preset.startTime || '17:30';
+    const defaultDur = Number(slot?.duration_min || preset.durationMin || 120);
+    const defaultNote = slot?.note || '';
+
+    title.textContent = isEdit ? 'Редагувати віконце для запису' : 'Додати віконце для запису';
+
+    const durOptions = [
+      [30, '30 хв'],
+      [60, '60 хв (1 год)'],
+      [90, '90 хв (1.5 год)'],
+      [120, '120 хв (2 год)'],
+      [150, '150 хв (2.5 год)'],
+      [180, '180 хв (3 год)'],
+      [210, '210 хв (3.5 год)'],
+      [240, '240 хв (4 год)'],
+    ];
+    if (!durOptions.some(([m]) => m === defaultDur)) {
+      durOptions.push([defaultDur, `${defaultDur} хв`]);
+      durOptions.sort((a, b) => a[0] - b[0]);
+    }
+
+    body.innerHTML = `
+      <form id="admin-slot-form" style="display:grid; gap:12px;">
+        <div class="slot-modal-info">
+          Додане віконце одразу стане доступним для онлайн-запису клієнтів на сайті у вибраному салоні та у вибраного майстра (підійде для послуг тривалістю до вказаного часу).
+        </div>
+
+        <div class="choice-grid">
+          <div class="field">
+            <label for="acs-salon">Салон *</label>
+            <select id="acs-salon" class="select" required>
+              ${salons
+                .map(
+                  (s, idx) =>
+                    `<option value="${s.id}" ${Number(defaultSalonId) === Number(s.id) ? 'selected' : ''}>${idx + 1} · ${escapeHtml(s.short_name)}</option>`
+                )
+                .join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label for="acs-groomer">Майстер *</label>
+            <select id="acs-groomer" class="select" required>
+              ${groomers
+                .map(
+                  (g) =>
+                    `<option value="${g.id}" ${Number(defaultGroomerId) === Number(g.id) ? 'selected' : ''}>${escapeHtml(g.name)}</option>`
+                )
+                .join('')}
+            </select>
+          </div>
+        </div>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px;">
+          <div class="field">
+            <label for="acs-date">Дата *</label>
+            <input type="date" id="acs-date" class="input" value="${escapeHtml(defaultDate)}" required />
+          </div>
+          <div class="field">
+            <label for="acs-start">Час початку *</label>
+            <input type="time" id="acs-start" class="input" value="${escapeHtml(defaultStart)}" step="900" required />
+          </div>
+          <div class="field">
+            <label for="acs-dur">Тривалість *</label>
+            <select id="acs-dur" class="select" required>
+              ${durOptions
+                .map(([m, label]) => `<option value="${m}" ${defaultDur === m ? 'selected' : ''}>${label}</option>`)
+                .join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="slot-modal-preview tabular" id="acs-preview"></div>
+
+        <div class="field">
+          <label for="acs-note">Примітка (необов'язково)</label>
+          <input type="text" id="acs-note" class="input" maxlength="200" placeholder="Наприклад: Додаткове вечірнє віконце або експрес-гігієна" value="${escapeHtml(defaultNote)}" />
+        </div>
+
+        <div style="display:flex; gap:8px; justify-content:space-between; flex-wrap:wrap; margin-top:4px;">
+          <button type="button" class="btn ${isEdit ? 'btn-danger' : 'btn-secondary'} btn-sm" id="btn-del-slot">${isEdit ? 'Видалити віконце' : 'Скасувати'}</button>
+          <button type="submit" class="btn btn-slot-solid btn-sm">${isEdit ? 'Зберегти віконце' : 'Додати віконце'}</button>
+        </div>
+      </form>
+    `;
+
+    modal.classList.add('open');
+
+    const startInput = document.getElementById('acs-start');
+    const durSelect = document.getElementById('acs-dur');
+    const previewEl = document.getElementById('acs-preview');
+
+    function updatePreview() {
+      const [h, m] = String(startInput.value || '17:30').split(':').map(Number);
+      const startMin = (h || 0) * 60 + (m || 0);
+      const dur = Number(durSelect.value || 120);
+      const endMin = startMin + dur;
+      const endStr = minutesToHHMM(Math.min(1439, endMin));
+      previewEl.textContent = `Відкрите віконце: ${startInput.value || '17:30'} – ${endStr} (${dur} хв)`;
+    }
+    updatePreview();
+    startInput.addEventListener('input', updatePreview);
+    durSelect.addEventListener('change', updatePreview);
+
+    document.getElementById('admin-slot-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const payload = {
+        salonId: Number(document.getElementById('acs-salon').value),
+        groomerId: Number(document.getElementById('acs-groomer').value),
+        date: document.getElementById('acs-date').value,
+        startTime: startInput.value,
+        durationMin: Number(durSelect.value),
+        note: document.getElementById('acs-note').value,
+      };
+      try {
+        if (isEdit) {
+          await api(`/api/admin/custom-slots/${slot.id}`, { method: 'PATCH', body: payload });
+          toast('Віконце оновлено', 'success');
+        } else {
+          await api('/api/admin/custom-slots', { method: 'POST', body: payload });
+          toast('Віконце додано і відкрито для запису!', 'success');
+        }
+        closeModal();
+        state.selectedDate = payload.date;
+        await loadCalendar(payload.date);
+        renderTab();
+      } catch (err) {
+        toast(err.message || 'Не вдалося зберегти віконце', 'error');
+      }
+    });
+
+    document.getElementById('btn-del-slot').addEventListener('click', async () => {
+      if (!isEdit) {
+        closeModal();
+        return;
+      }
+      if (!confirm('Видалити це відкрите віконце?')) return;
+      try {
+        await api(`/api/admin/custom-slots/${slot.id}`, { method: 'DELETE' });
+        toast('Віконце видалено', 'success');
+        closeModal();
+        await loadCalendar();
+        renderTab();
+      } catch (err) {
+        toast(err.message || 'Не вдалося видалити віконце', 'error');
       }
     });
   }

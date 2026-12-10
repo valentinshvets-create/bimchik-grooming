@@ -1249,4 +1249,208 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
     assert.ok(cancelMsg && cancelMsg.payload.text.includes('Клієнт скасував запис'));
     assert.ok(cancelMsg.payload.text.includes(bk.booking_code));
   });
+
+  it('supports manual open booking slots ("додати віконце") CRUD, duration guard, Sunday opening, and client online booking', async () => {
+    const aLogin = await req('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'admin', password: 'bimchik2026' },
+    });
+    assert.equal(aLogin.status, 200);
+    const aCookie = aLogin.setCookie[0].split(';')[0];
+
+    const boot = await req('/api/bootstrap');
+    const york = boot.json.services.find((s) => s.breed_name === 'Йорк' && s.weight_label === 'до 4 кг');
+    assert.ok(york, 'Expected York service');
+    const alina = boot.json.groomers.find((g) => g.slug === 'alina');
+    assert.ok(alina, 'Expected Alina groomer');
+
+    // Pick a future Wednesday (working day) and Sunday (normally closed)
+    const wednesday = addDays(nextWeekday(3), 7);
+    const sunday = addDays(nextWeekday(0), 7);
+
+    // 1. Admin creates a 90-min manual open window at 17:30 on Wednesday at Salon 1 for Alina
+    const createWed = await req('/api/admin/custom-slots', {
+      method: 'POST',
+      cookie: aCookie,
+      body: {
+        salonId: 1,
+        groomerId: alina.id,
+        date: wednesday,
+        startTime: '17:30',
+        durationMin: 90,
+        note: 'Вечірнє віконце на гігієну',
+      },
+    });
+    assert.equal(createWed.status, 201);
+    const wedSlot = createWed.json.slot;
+    assert.equal(wedSlot.start_time, '17:30');
+    assert.equal(wedSlot.end_time, '19:00');
+    assert.equal(wedSlot.duration_min, 90);
+
+    // Duplicate exact window is rejected with 409
+    const dupWed = await req('/api/admin/custom-slots', {
+      method: 'POST',
+      cookie: aCookie,
+      body: {
+        salonId: 1,
+        groomerId: alina.id,
+        date: wednesday,
+        startTime: '17:30',
+        durationMin: 90,
+      },
+    });
+    assert.equal(dupWed.status, 409);
+
+    // 2. Admin creates a 120-min manual window on Sunday (normally day off!) at Salon 2 for Alina
+    const createSun = await req('/api/admin/custom-slots', {
+      method: 'POST',
+      cookie: aCookie,
+      body: {
+        salonId: 2,
+        groomerId: alina.id,
+        date: sunday,
+        startTime: '11:00',
+        durationMin: 120,
+        note: 'Недільне спецвіконце',
+      },
+    });
+    assert.equal(createSun.status, 201);
+    const sunSlot = createSun.json.slot;
+    assert.equal(sunSlot.start_time, '11:00');
+    assert.equal(sunSlot.end_time, '13:00');
+
+    // 3. Bootstrap includes Salon 2 in Alina's workingSalonIds because of the upcoming manual slot
+    const bootAfter = await req('/api/bootstrap');
+    const alinaAfter = bootAfter.json.groomers.find((g) => g.id === alina.id);
+    assert.ok(alinaAfter.workingSalonIds.includes(2), 'Alina should include Salon 2 in workingSalonIds');
+
+    // 4. Admin calendar shows the manual window with isBooked = false
+    const calWed = await req(`/api/admin/calendar?startDate=${wednesday}&days=1`, { cookie: aCookie });
+    assert.equal(calWed.status, 200);
+    const calSlot = calWed.json.days[0].customSlots.find((cs) => cs.id === wedSlot.id);
+    assert.ok(calSlot, 'Calendar must include manually added slot');
+    assert.equal(calSlot.isBooked, false);
+
+    // 5. Public slots on Wednesday:
+    //    - 90-min service sees 17:30 as available (in addition to 10:00, 12:30, 15:00)
+    //    - 120-min service does NOT see 17:30 because duration (120) > window duration (90)
+    const slots90 = await req(
+      `/api/availability/slots?salonId=1&date=${wednesday}&durationMin=90&petType=dog&groomerId=${alina.id}`
+    );
+    assert.equal(slots90.status, 200);
+    const slot1730 = slots90.json.slots.find((s) => s.time === '17:30');
+    assert.ok(slot1730, '17:30 manual slot must appear for 90-min service');
+    assert.equal(slot1730.available, true);
+    assert.equal(slot1730.isCustom, true);
+
+    const slots120 = await req(
+      `/api/availability/slots?salonId=1&date=${wednesday}&durationMin=120&petType=dog&groomerId=${alina.id}`
+    );
+    assert.equal(slots120.status, 200);
+    assert.ok(
+      !slots120.json.slots.some((s) => s.time === '17:30'),
+      '17:30 (90-min) window must NOT appear for 120-min service'
+    );
+
+    // 6. Public days availability opens Sunday for Salon 2 (120-min)
+    const daysSun = await req(
+      `/api/availability/days?salonId=2&durationMin=120&petType=dog&groomerId=${alina.id}&days=21`
+    );
+    assert.equal(daysSun.status, 200);
+    const sunSummary = daysSun.json.days.find((d) => d.date === sunday);
+    assert.ok(sunSummary, 'Sunday must be within 21-day summary');
+    assert.equal(sunSummary.isClosed, false);
+    assert.equal(sunSummary.freeSlots, 1);
+
+    // 7. Client trying to book 17:30 with 120-min full complex is rejected (400 duration overflow)
+    const tooLongRes = await req('/api/bookings', {
+      method: 'POST',
+      body: {
+        salonId: 1,
+        groomerId: alina.id,
+        date: wednesday,
+        startTime: '17:30',
+        petType: 'dog',
+        petName: 'Рекс',
+        serviceId: york.id,
+        serviceMode: 'complex',
+        clientName: 'Ірина Тест',
+        clientPhone: '+380971112233',
+      },
+    });
+    assert.equal(tooLongRes.status, 400);
+
+    // 8. Client books 17:30 with 90-min hygiene mode -> 201 Created!
+    const bookCustom = await req('/api/bookings', {
+      method: 'POST',
+      body: {
+        salonId: 1,
+        groomerId: alina.id,
+        date: wednesday,
+        startTime: '17:30',
+        petType: 'dog',
+        petName: 'Бонні',
+        serviceId: york.id,
+        serviceMode: 'hygiene',
+        clientName: 'Ірина Тест',
+        clientPhone: '+380971112233',
+      },
+    });
+    assert.equal(bookCustom.status, 201);
+    assert.equal(bookCustom.json.booking.start_time, '17:30');
+    assert.equal(bookCustom.json.booking.groomer_id, alina.id);
+
+    // Slot becomes unavailable and second booking returns 409
+    const slots90After = await req(
+      `/api/availability/slots?salonId=1&date=${wednesday}&durationMin=90&petType=dog&groomerId=${alina.id}`
+    );
+    const slot1730After = slots90After.json.slots.find((s) => s.time === '17:30');
+    assert.equal(slot1730After.available, false);
+
+    const doubleBook = await req('/api/bookings', {
+      method: 'POST',
+      body: {
+        salonId: 1,
+        groomerId: alina.id,
+        date: wednesday,
+        startTime: '17:30',
+        petType: 'dog',
+        petName: 'Макс',
+        serviceId: york.id,
+        serviceMode: 'hygiene',
+        clientName: 'Олег Тест',
+        clientPhone: '+380971112244',
+      },
+    });
+    assert.equal(doubleBook.status, 409);
+
+    // Calendar marks the manual window as booked
+    const calWedAfter = await req(`/api/admin/calendar?startDate=${wednesday}&days=1`, { cookie: aCookie });
+    const bookedSlotView = calWedAfter.json.days[0].customSlots.find((cs) => cs.id === wedSlot.id);
+    assert.equal(bookedSlotView.isBooked, true);
+    assert.equal(bookedSlotView.bookedByCode, bookCustom.json.booking.booking_code);
+
+    // 9. Admin edits Sunday window (11:00 -> 11:30, 150 min) and then deletes it
+    const patchSun = await req(`/api/admin/custom-slots/${sunSlot.id}`, {
+      method: 'PATCH',
+      cookie: aCookie,
+      body: { startTime: '11:30', durationMin: 150, note: 'Оновлене віконце' },
+    });
+    assert.equal(patchSun.status, 200);
+    assert.equal(patchSun.json.slot.start_time, '11:30');
+    assert.equal(patchSun.json.slot.end_time, '14:00');
+    assert.equal(patchSun.json.slot.duration_min, 150);
+
+    const delSun = await req(`/api/admin/custom-slots/${sunSlot.id}`, {
+      method: 'DELETE',
+      cookie: aCookie,
+    });
+    assert.equal(delSun.status, 200);
+
+    const slotsSunAfterDel = await req(
+      `/api/availability/slots?salonId=2&date=${sunday}&durationMin=120&petType=dog&groomerId=${alina.id}`
+    );
+    assert.equal(slotsSunAfterDel.status, 200);
+    assert.equal(slotsSunAfterDel.json.slots.length, 0);
+  });
 });

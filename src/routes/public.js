@@ -10,7 +10,9 @@ const {
   getAvailableSlots,
   getDaysAvailability,
   getEligibleGroomers,
+  getCustomSlotsForDate,
   getEffectiveTierForService,
+  isGroomerIntervalFree,
   isGroomerFree,
   computePriceQuote,
   normalizeInstagram,
@@ -65,12 +67,27 @@ function createPublicRouter(db) {
       schedByGroomer.get(sc.groomer_id).push(sc);
     }
 
-    // Derive which salons each groomer works at strictly from the compiled schedule
-    // (date-specific overrides + weekly shifts) across the upcoming 21-day booking window.
+    // Derive which salons each groomer works at from the compiled schedule
+    // (date-specific overrides + weekly shifts) plus any upcoming manual open slots ("віконця").
+    const upcomingCustomRows = db
+      .prepare(
+        `SELECT DISTINCT groomer_id, salon_id
+         FROM custom_slots
+         WHERE date >= ?`
+      )
+      .all(kyivNow.date);
+    const customSalonsByGroomer = new Map();
+    for (const row of upcomingCustomRows) {
+      if (!customSalonsByGroomer.has(row.groomer_id)) {
+        customSalonsByGroomer.set(row.groomer_id, new Set());
+      }
+      customSalonsByGroomer.get(row.groomer_id).add(Number(row.salon_id));
+    }
+
     const horizonDays = 21;
     const enrichedGroomers = groomers.map((g) => {
       const gSched = schedByGroomer.get(g.id) || [];
-      const upcomingSalonIds = new Set();
+      const upcomingSalonIds = new Set(customSalonsByGroomer.get(g.id) || []);
       for (let i = 0; i < horizonDays; i++) {
         const dateStr = addDays(kyivNow.date, i);
         const shift = getGroomerShiftForDate(db, g.id, dateStr);
@@ -181,8 +198,8 @@ function createPublicRouter(db) {
     if (!salonId || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
       return res.status(400).json({ error: 'Оберіть салон та дату візиту' });
     }
-    if (!Number.isFinite(startMin) || !FIXED_SLOT_STARTS.includes(startMin)) {
-      return res.status(400).json({ error: 'Оберіть один із доступних слотів: 10:00, 12:30 або 15:00' });
+    if (!Number.isFinite(startMin) || startMin < 420 || startMin > 1320) {
+      return res.status(400).json({ error: 'Оберіть один із доступних слотів: 10:00, 12:30, 15:00 або відкрите віконце' });
     }
     if (!clientName || clientName.length < 2) {
       return res.status(400).json({ error: "Введіть ваше ім'я" });
@@ -210,31 +227,87 @@ function createPublicRouter(db) {
 
     db.exec('BEGIN IMMEDIATE');
     try {
-      const eligible = getEligibleGroomers(db, {
+      const isFixedStart = FIXED_SLOT_STARTS.includes(startMin);
+      const eligible = isFixedStart
+        ? getEligibleGroomers(db, {
+            salonId,
+            dateStr,
+            petType,
+            groomerId: requestedGroomerId,
+            service,
+          })
+        : [];
+
+      const matchingCustomSlots = getCustomSlotsForDate(db, {
         salonId,
         dateStr,
         petType,
         groomerId: requestedGroomerId,
         service,
-      });
+      }).filter((cs) => Number(cs.start_min) === startMin);
+
+      if (!isFixedStart && !matchingCustomSlots.length) {
+        db.exec('ROLLBACK');
+        return res.status(400).json({
+          error: 'Оберіть один із доступних слотів: 10:00, 12:30, 15:00 або відкрите віконце',
+        });
+      }
 
       const preliminaryDur = service
         ? computePriceQuote(service, { mode: serviceMode, tier: 'master', addons, isKitten: Boolean(isKitten) }).durationMin
-        : Math.max(60, Number(body.durationMin) || 120);
+        : Math.max(30, Number(body.durationMin) || 120);
 
       const endMin = startMin + preliminaryDur;
+
+      const fittingCustomSlots = matchingCustomSlots.filter((cs) => Number(cs.duration_min) >= preliminaryDur);
+      if (!isFixedStart && !fittingCustomSlots.length) {
+        db.exec('ROLLBACK');
+        return res.status(400).json({
+          error: 'Тривалість обраної послуги перевищує тривалість цього віконця.',
+        });
+      }
+
+      // Build unified candidate groomer list (scheduled shift + fitting manual windows)
+      const candidatesById = new Map();
+      for (const g of eligible) {
+        candidatesById.set(g.id, { ...g, fromScheduled: true, fromCustomSlot: false });
+      }
+      for (const cs of fittingCustomSlots) {
+        if (candidatesById.has(cs.groomer_id)) {
+          candidatesById.get(cs.groomer_id).fromCustomSlot = true;
+        } else {
+          candidatesById.set(cs.groomer_id, {
+            id: cs.groomer_id,
+            name: cs.name,
+            slug: cs.slug,
+            tier: cs.tier,
+            cat_tier: cs.cat_tier,
+            bio: cs.bio,
+            specialties: cs.specialties,
+            handles_cats: cs.handles_cats,
+            handles_large_dogs: cs.handles_large_dogs,
+            avatar_color: cs.avatar_color,
+            fromScheduled: false,
+            fromCustomSlot: true,
+          });
+        }
+      }
 
       // Pick requested groomer or best available groomer (prefer master -> senior -> top unless requested)
       let chosenGroomer = null;
       const tierPriority = { master: 1, senior: 2, top: 3 };
-      const sortedEligible = [...eligible].sort(
+      const sortedCandidates = [...candidatesById.values()].sort(
         (a, b) =>
           (tierPriority[getEffectiveTierForService(a, service)] || 9) -
           (tierPriority[getEffectiveTierForService(b, service)] || 9)
       );
 
-      for (const g of sortedEligible) {
-        if (isGroomerFree(db, g.id, salonId, dateStr, startMin, endMin)) {
+      for (const g of sortedCandidates) {
+        if (g.fromScheduled && isGroomerFree(db, g.id, salonId, dateStr, startMin, endMin)) {
+          chosenGroomer = g;
+          break;
+        }
+        if (g.fromCustomSlot && isGroomerIntervalFree(db, g.id, dateStr, startMin, endMin)) {
           chosenGroomer = g;
           break;
         }

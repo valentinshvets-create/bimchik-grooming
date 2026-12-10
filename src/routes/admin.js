@@ -14,6 +14,7 @@ const {
   isBookingEnded,
   autoCompleteExpiredBookings,
   getGroomerShiftForDate,
+  getGroomerBusyIntervals,
   isGroomerFree,
   intervalsOverlap,
 } = require('../slots');
@@ -256,6 +257,40 @@ function createAdminRouter(db) {
         end_time: minutesToTime(n.end_min),
       }));
 
+    const customSlotParams = [startDate, endDate];
+    let customSlotSql = `
+      SELECT cs.*, g.name AS groomer_name, g.avatar_color AS groomer_color, s.short_name AS salon_short_name
+      FROM custom_slots cs
+      JOIN groomers g ON g.id = cs.groomer_id
+      JOIN salons s ON s.id = cs.salon_id
+      WHERE cs.date >= ? AND cs.date <= ? AND g.active = 1
+    `;
+    if (salonFilter) {
+      customSlotSql += ' AND cs.salon_id = ?';
+      customSlotParams.push(salonFilter);
+    }
+    customSlotSql += ' ORDER BY cs.date ASC, cs.start_min ASC, cs.id ASC';
+
+    const allCustomSlots = db
+      .prepare(customSlotSql)
+      .all(...customSlotParams)
+      .map((cs) => {
+        const overlappingBooking = allBookings.find(
+          (bk) =>
+            bk.date === cs.date &&
+            Number(bk.groomer_id) === Number(cs.groomer_id) &&
+            ['pending', 'confirmed'].includes(bk.status) &&
+            intervalsOverlap(cs.start_min, cs.end_min, bk.start_min, bk.end_min)
+        );
+        return {
+          ...cs,
+          start_time: minutesToTime(cs.start_min),
+          end_time: minutesToTime(cs.end_min),
+          isBooked: Boolean(overlappingBooking),
+          bookedByCode: overlappingBooking?.booking_code || null,
+        };
+      });
+
     const offOverridesRows = db
       .prepare(
         `SELECT so.groomer_id, so.date, so.reason, g.name, g.avatar_color
@@ -305,6 +340,7 @@ function createAdminRouter(db) {
         allBookings: allBookings.filter((b) => b.date === dateStr),
         blocks: allBlocks.filter((bl) => bl.date === dateStr),
         notes: allNotes.filter((n) => n.date === dateStr),
+        customSlots: allCustomSlots.filter((cs) => cs.date === dateStr),
       });
     }
 
@@ -368,6 +404,7 @@ function createAdminRouter(db) {
       days,
       bookings: allBookings,
       notes: allNotes,
+      customSlots: allCustomSlots,
       statusCounts,
       upcomingPending,
       kpi: {
@@ -732,6 +769,208 @@ function createAdminRouter(db) {
     res.json({ ok: true });
   });
 
+  // Manual Open Booking Slots ("Віконця")
+  function loadCustomSlotById(id) {
+    const row = db
+      .prepare(
+        `SELECT cs.*, g.name AS groomer_name, g.avatar_color AS groomer_color, s.short_name AS salon_short_name
+         FROM custom_slots cs
+         JOIN groomers g ON g.id = cs.groomer_id
+         JOIN salons s ON s.id = cs.salon_id
+         WHERE cs.id = ?`
+      )
+      .get(id);
+    if (!row) return null;
+    return {
+      ...row,
+      start_time: minutesToTime(row.start_min),
+      end_time: minutesToTime(row.end_min),
+    };
+  }
+
+  router.get('/custom-slots', (req, res) => {
+    const { date: today } = getKyivNow();
+    const startDate = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.startDate || req.query.date || ''))
+      ? String(req.query.startDate || req.query.date)
+      : today;
+    const endDate = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.endDate || ''))
+      ? String(req.query.endDate)
+      : startDate;
+    const salonFilter = req.query.salonId && req.query.salonId !== 'all' ? Number(req.query.salonId) : null;
+
+    const params = [startDate, endDate];
+    let sql = `
+      SELECT cs.*, g.name AS groomer_name, g.avatar_color AS groomer_color, s.short_name AS salon_short_name
+      FROM custom_slots cs
+      JOIN groomers g ON g.id = cs.groomer_id
+      JOIN salons s ON s.id = cs.salon_id
+      WHERE cs.date >= ? AND cs.date <= ? AND g.active = 1
+    `;
+    if (salonFilter) {
+      sql += ' AND cs.salon_id = ?';
+      params.push(salonFilter);
+    }
+    sql += ' ORDER BY cs.date ASC, cs.start_min ASC, cs.id ASC';
+
+    const slots = db
+      .prepare(sql)
+      .all(...params)
+      .map((cs) => ({
+        ...cs,
+        start_time: minutesToTime(cs.start_min),
+        end_time: minutesToTime(cs.end_min),
+      }));
+    res.json({ slots });
+  });
+
+  router.post('/custom-slots', (req, res) => {
+    const b = req.body || {};
+    const salonId = Number(b.salonId ?? b.salon_id);
+    const groomerId = Number(b.groomerId ?? b.groomer_id);
+    const dateStr = String(b.date || '').trim();
+    const startMin =
+      typeof b.startMin === 'number'
+        ? b.startMin
+        : typeof b.start_min === 'number'
+        ? b.start_min
+        : timeToMinutes(b.startTime ?? b.start_time);
+    const durationMin = Math.round(Number(b.durationMin ?? b.duration_min ?? 120));
+    const note = String(b.note || '').trim().slice(0, 200);
+
+    if (!salonId || !db.prepare('SELECT 1 FROM salons WHERE id = ?').get(salonId)) {
+      return res.status(400).json({ error: 'Оберіть коректний салон' });
+    }
+    if (!groomerId || !db.prepare('SELECT 1 FROM groomers WHERE id = ? AND active = 1').get(groomerId)) {
+      return res.status(400).json({ error: 'Оберіть активного майстра' });
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+      return res.status(400).json({ error: 'Вкажіть коректну дату віконця' });
+    }
+    if (!Number.isFinite(startMin) || startMin < 420 || startMin > 1290) {
+      return res.status(400).json({ error: 'Оберіть час початку між 07:00 та 21:30' });
+    }
+    if (!Number.isFinite(durationMin) || durationMin < 30 || durationMin > 240) {
+      return res.status(400).json({ error: 'Тривалість віконця має бути від 30 до 240 хвилин' });
+    }
+    const endMin = startMin + durationMin;
+    if (endMin > 1380) {
+      return res.status(400).json({ error: 'Віконце не може закінчуватися пізніше 23:00' });
+    }
+
+    const dup = db
+      .prepare(
+        `SELECT id FROM custom_slots
+         WHERE salon_id = ? AND groomer_id = ? AND date = ? AND start_min = ?`
+      )
+      .get(salonId, groomerId, dateStr, startMin);
+    if (dup) {
+      return res.status(409).json({ error: 'Віконце на цей час для цього майстра вже додано' });
+    }
+
+    if (!b.force) {
+      const busy = getGroomerBusyIntervals(db, groomerId, dateStr);
+      const conflict = busy.some((item) => intervalsOverlap(startMin, endMin, item.start_min, item.end_min));
+      if (conflict) {
+        return res.status(409).json({
+          error: 'У цього майстра вже є активний запис або перерва у цей час',
+        });
+      }
+    }
+
+    const info = db
+      .prepare(
+        `INSERT INTO custom_slots (salon_id, groomer_id, date, start_min, duration_min, end_min, note)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(salonId, groomerId, dateStr, startMin, durationMin, endMin, note);
+
+    const created = loadCustomSlotById(Number(info.lastInsertRowid));
+    res.status(201).json({ slot: created });
+  });
+
+  router.patch('/custom-slots/:id', (req, res) => {
+    const id = Number(req.params.id);
+    const existing = db.prepare('SELECT * FROM custom_slots WHERE id = ?').get(id);
+    if (!existing) return res.status(404).json({ error: 'Віконце не знайдено' });
+
+    const b = req.body || {};
+    const salonId =
+      b.salonId !== undefined || b.salon_id !== undefined
+        ? Number(b.salonId ?? b.salon_id)
+        : existing.salon_id;
+    const groomerId =
+      b.groomerId !== undefined || b.groomer_id !== undefined
+        ? Number(b.groomerId ?? b.groomer_id)
+        : existing.groomer_id;
+    const dateStr = b.date !== undefined ? String(b.date).trim() : existing.date;
+    const startMin =
+      b.startMin !== undefined || b.start_min !== undefined
+        ? Number(b.startMin ?? b.start_min)
+        : b.startTime !== undefined || b.start_time !== undefined
+        ? timeToMinutes(b.startTime ?? b.start_time)
+        : existing.start_min;
+    const durationMin =
+      b.durationMin !== undefined || b.duration_min !== undefined
+        ? Math.round(Number(b.durationMin ?? b.duration_min))
+        : existing.duration_min;
+    const note = b.note !== undefined ? String(b.note || '').trim().slice(0, 200) : existing.note || '';
+
+    if (!salonId || !db.prepare('SELECT 1 FROM salons WHERE id = ?').get(salonId)) {
+      return res.status(400).json({ error: 'Оберіть коректний салон' });
+    }
+    if (!groomerId || !db.prepare('SELECT 1 FROM groomers WHERE id = ? AND active = 1').get(groomerId)) {
+      return res.status(400).json({ error: 'Оберіть активного майстра' });
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+      return res.status(400).json({ error: 'Вкажіть коректну дату віконця' });
+    }
+    if (!Number.isFinite(startMin) || startMin < 420 || startMin > 1290) {
+      return res.status(400).json({ error: 'Оберіть час початку між 07:00 та 21:30' });
+    }
+    if (!Number.isFinite(durationMin) || durationMin < 30 || durationMin > 240) {
+      return res.status(400).json({ error: 'Тривалість віконця має бути від 30 до 240 хвилин' });
+    }
+    const endMin = startMin + durationMin;
+    if (endMin > 1380) {
+      return res.status(400).json({ error: 'Віконце не може закінчуватися пізніше 23:00' });
+    }
+
+    const dup = db
+      .prepare(
+        `SELECT id FROM custom_slots
+         WHERE salon_id = ? AND groomer_id = ? AND date = ? AND start_min = ? AND id != ?`
+      )
+      .get(salonId, groomerId, dateStr, startMin, id);
+    if (dup) {
+      return res.status(409).json({ error: 'Віконце на цей час для цього майстра вже існує' });
+    }
+
+    if (!b.force) {
+      const busy = getGroomerBusyIntervals(db, groomerId, dateStr);
+      const conflict = busy.some((item) => intervalsOverlap(startMin, endMin, item.start_min, item.end_min));
+      if (conflict) {
+        return res.status(409).json({
+          error: 'У цього майстра вже є активний запис або перерва у цей час',
+        });
+      }
+    }
+
+    db.prepare(
+      `UPDATE custom_slots
+       SET salon_id = ?, groomer_id = ?, date = ?, start_min = ?, duration_min = ?, end_min = ?, note = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`
+    ).run(salonId, groomerId, dateStr, startMin, durationMin, endMin, note, id);
+
+    const updated = loadCustomSlotById(id);
+    res.json({ slot: updated });
+  });
+
+  router.delete('/custom-slots/:id', (req, res) => {
+    const id = Number(req.params.id);
+    db.prepare('DELETE FROM custom_slots WHERE id = ?').run(id);
+    res.json({ ok: true });
+  });
+
   // Groomers Directory & Accounts
   router.get('/groomers', (req, res) => {
     const { date: today } = getKyivNow();
@@ -1054,10 +1293,11 @@ function createAdminRouter(db) {
     try {
       // Permanently delete the groomer's login account(s)
       db.prepare('DELETE FROM users WHERE groomer_id = ?').run(id);
-      // Clean up schedule template, overrides & time blocks
+      // Clean up schedule template, overrides, time blocks & manual open slots
       db.prepare('DELETE FROM groomer_schedules WHERE groomer_id = ?').run(id);
       db.prepare('DELETE FROM schedule_overrides WHERE groomer_id = ?').run(id);
       db.prepare('DELETE FROM time_blocks WHERE groomer_id = ?').run(id);
+      db.prepare('DELETE FROM custom_slots WHERE groomer_id = ?').run(id);
 
       const bookingCount = db
         .prepare('SELECT COUNT(*) AS cnt FROM bookings WHERE groomer_id = ?')
