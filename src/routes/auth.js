@@ -15,19 +15,6 @@ function createAuthRouter(db) {
     res.json({ user: req.user, groomer });
   });
 
-  router.get('/demo-accounts', (req, res) => {
-    const accounts = db
-      .prepare(
-        `SELECT u.username, u.role, u.display_name, g.tier, g.avatar_color
-         FROM users u
-         LEFT JOIN groomers g ON g.id = u.groomer_id
-         WHERE u.active = 1
-         ORDER BY CASE u.role WHEN 'admin' THEN 0 ELSE 1 END, g.sort_order ASC, u.id ASC`
-      )
-      .all();
-    res.json({ accounts });
-  });
-
   router.post('/login', (req, res) => {
     const username = String(req.body?.username || '').trim().toLowerCase();
     const password = String(req.body?.password || '');

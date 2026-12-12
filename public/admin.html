@@ -6,9 +6,9 @@
   <title>Адмін-панель — BIMCHIK Дніпро</title>
   <meta name="theme-color" content="#f1f8fd" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="stylesheet" href="/css/tokens.css?v=18" />
-  <link rel="stylesheet" href="/css/client.css?v=18" />
-  <link rel="stylesheet" href="/css/panel.css?v=18" />
+  <link rel="stylesheet" href="/css/tokens.css?v=19" />
+  <link rel="stylesheet" href="/css/client.css?v=19" />
+  <link rel="stylesheet" href="/css/panel.css?v=19" />
 </head>
 <body class="panel-page">
   <header class="panel-header">
@@ -42,21 +42,14 @@
       <form id="login-form" style="display:flex; flex-direction:column; gap:12px;">
         <div class="field">
           <label for="login-user">Логін адміністратора</label>
-          <input type="text" id="login-user" class="input" value="admin" autocomplete="username" required />
+          <input type="text" id="login-user" class="input" placeholder="Введіть логін" autocomplete="username" required />
         </div>
         <div class="field">
           <label for="login-pass">Пароль</label>
-          <input type="password" id="login-pass" class="input" placeholder="bimchik2026" autocomplete="current-password" required />
+          <input type="password" id="login-pass" class="input" placeholder="••••••••" autocomplete="current-password" required />
         </div>
         <button type="submit" class="btn btn-primary btn-block">Увійти в адмін-панель</button>
       </form>
-
-      <div class="demo-accounts-box">
-        <small>Швидкий демо-вхід адміністратора</small>
-        <div class="demo-pills">
-          <button type="button" class="demo-pill" id="btn-demo-admin">Адміністратор BIMCHIK (admin / bimchik2026)</button>
-        </div>
-      </div>
     </div>
   </section>
 
@@ -108,7 +101,7 @@
     </div>
   </div>
 
-  <script src="/js/common.js?v=18"></script>
-  <script src="/js/admin.js?v=18"></script>
+  <script src="/js/common.js?v=19"></script>
+  <script src="/js/admin.js?v=19"></script>
 </body>
 </html>

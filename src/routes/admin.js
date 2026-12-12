@@ -2,7 +2,7 @@ const express = require('express');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { requireRole, hashPassword } = require('../auth');
+const { requireRole, hashPassword, verifyPassword } = require('../auth');
 const {
   VALID_BOOKING_STATUSES,
   getKyivNow,
@@ -1594,6 +1594,30 @@ function createAdminRouter(db) {
     } catch (err) {
       res.status(400).json({ error: err.message || 'Не вдалося надіслати тестове повідомлення' });
     }
+  });
+
+  // Admin Account Password Change
+  router.put('/account/password', (req, res) => {
+    const b = req.body || {};
+    const currentPassword = String(b.currentPassword || '');
+    const newPassword = String(b.newPassword || '');
+
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ error: 'Введіть поточний та новий пароль' });
+    }
+    if (newPassword.length < 4 || newPassword.length > 128) {
+      return res.status(400).json({ error: 'Новий пароль має містити від 4 до 128 символів' });
+    }
+
+    const user = db
+      .prepare('SELECT id, password_hash FROM users WHERE id = ? AND role = ? AND active = 1')
+      .get(req.user.id, 'admin');
+    if (!user || !verifyPassword(currentPassword, user.password_hash)) {
+      return res.status(400).json({ error: 'Невірний поточний пароль' });
+    }
+
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(newPassword), user.id);
+    res.json({ ok: true });
   });
 
   return router;

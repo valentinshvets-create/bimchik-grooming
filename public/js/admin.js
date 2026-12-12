@@ -3193,6 +3193,33 @@
           )
           .join('')}
       </div>
+
+      <div class="card" style="margin-top:16px;">
+        <div class="card-title-row">
+          <h2>🔐 Безпека · Пароль адміністратора</h2>
+          <span class="tier-badge tier-master">Логін: ${escapeHtml(state.user?.username || 'admin')}</span>
+        </div>
+        <p style="margin:0 0 12px; font-size:0.84rem; color:var(--ink-500);">
+          Змініть пароль входу в адмін-панель на власний. Паролі майстрів можна змінювати у вкладці «Майстри та графіки» → «Налаштування майстрів».
+        </p>
+        <form id="admin-password-form" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px; align-items:end;">
+          <div class="field">
+            <label for="ap-current">Поточний пароль *</label>
+            <input type="password" id="ap-current" class="input" autocomplete="current-password" required />
+          </div>
+          <div class="field">
+            <label for="ap-new">Новий пароль *</label>
+            <input type="password" id="ap-new" class="input" minlength="4" autocomplete="new-password" placeholder="Мінімум 4 символи" required />
+          </div>
+          <div class="field">
+            <label for="ap-confirm">Підтвердження *</label>
+            <input type="password" id="ap-confirm" class="input" minlength="4" autocomplete="new-password" placeholder="Повторіть новий пароль" required />
+          </div>
+          <div>
+            <button type="submit" class="btn btn-primary btn-sm" style="width:100%;">Оновити пароль</button>
+          </div>
+        </form>
+      </div>
     `;
 
     // Telegram Bot Form Handlers
@@ -3296,6 +3323,27 @@
         }
       });
     });
+
+    document.getElementById('admin-password-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const currentPassword = document.getElementById('ap-current').value;
+      const newPassword = document.getElementById('ap-new').value;
+      const confirmPassword = document.getElementById('ap-confirm').value;
+      if (newPassword !== confirmPassword) {
+        toast('Новий пароль і підтвердження не збігаються', 'error');
+        return;
+      }
+      try {
+        await api('/api/admin/account/password', {
+          method: 'PUT',
+          body: { currentPassword, newPassword },
+        });
+        document.getElementById('admin-password-form').reset();
+        toast('Пароль адміністратора успішно оновлено!', 'success');
+      } catch (err) {
+        toast(err.message || 'Не вдалося змінити пароль', 'error');
+      }
+    });
   }
 
   function bindEvents() {
@@ -3307,14 +3355,12 @@
       );
     });
 
-    document.getElementById('btn-demo-admin').addEventListener('click', () => {
-      performLogin('admin', 'bimchik2026');
-    });
-
     document.getElementById('btn-logout').addEventListener('click', async () => {
       await flushPendingCellSaves();
       await api('/api/auth/logout', { method: 'POST' });
       state.user = null;
+      const passInput = document.getElementById('login-pass');
+      if (passInput) passInput.value = '';
       showAuth();
     });
 

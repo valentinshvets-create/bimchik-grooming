@@ -92,25 +92,7 @@
   async function init() {
     document.getElementById('panel-brand').innerHTML = brandLogoHtml('Кабінет грумера');
     bindEvents();
-    await loadDemoPills();
     await checkSession();
-  }
-
-  async function loadDemoPills() {
-    try {
-      const { accounts } = await api('/api/auth/demo-accounts');
-      const groomers = accounts.filter((a) => a.role === 'groomer');
-      const wrap = document.getElementById('demo-groomer-pills');
-      wrap.innerHTML = groomers
-        .map(
-          (a) =>
-            `<button type="button" class="demo-pill" data-demo-login="${escapeHtml(a.username)}">${escapeHtml(a.display_name)}</button>`
-        )
-        .join('');
-      wrap.querySelectorAll('[data-demo-login]').forEach((btn) => {
-        btn.addEventListener('click', () => performLogin(btn.dataset.demoLogin, '1234'));
-      });
-    } catch {}
   }
 
   async function checkSession() {
@@ -124,7 +106,7 @@
         return;
       }
       if (user && user.role === 'admin') {
-        // Admin logged in — prompt them to choose a groomer demo login or go to /admin
+        // Admin logged in — prompt them to enter a groomer login or go to /admin
         showAuth();
         return;
       }

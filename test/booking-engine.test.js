@@ -1453,4 +1453,72 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
     assert.equal(slotsSunAfterDel.status, 200);
     assert.equal(slotsSunAfterDel.json.slots.length, 0);
   });
+
+  it('hides demo logins on /admin & /groomer, disables /api/auth/demo-accounts, and supports admin password change', async () => {
+    // 1. Public demo-accounts endpoint must not expose usernames anymore
+    const demoRes = await req('/api/auth/demo-accounts');
+    assert.equal(demoRes.status, 404);
+
+    // 2. HTML pages must not contain demo login boxes or password hints
+    const adminHtml = await req('/admin');
+    assert.equal(adminHtml.status, 200);
+    assert.ok(!adminHtml.text.includes('btn-demo-admin'));
+    assert.ok(!adminHtml.text.includes('demo-accounts-box'));
+    assert.ok(!adminHtml.text.includes('bimchik2026'));
+
+    const groomerHtml = await req('/groomer');
+    assert.equal(groomerHtml.status, 200);
+    assert.ok(!groomerHtml.text.includes('demo-groomer-pills'));
+    assert.ok(!groomerHtml.text.includes('demo-accounts-box'));
+    assert.ok(!groomerHtml.text.includes('пароль: 1234'));
+
+    // 3. Admin password change flow
+    const loginRes = await req('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'admin', password: 'bimchik2026' },
+    });
+    assert.equal(loginRes.status, 200);
+    const aCookie = loginRes.setCookie[0].split(';')[0];
+
+    const wrongCur = await req('/api/admin/account/password', {
+      method: 'PUT',
+      cookie: aCookie,
+      body: { currentPassword: 'wrong', newPassword: 'newStrongPass99' },
+    });
+    assert.equal(wrongCur.status, 400);
+
+    const tooShort = await req('/api/admin/account/password', {
+      method: 'PUT',
+      cookie: aCookie,
+      body: { currentPassword: 'bimchik2026', newPassword: '123' },
+    });
+    assert.equal(tooShort.status, 400);
+
+    const okChange = await req('/api/admin/account/password', {
+      method: 'PUT',
+      cookie: aCookie,
+      body: { currentPassword: 'bimchik2026', newPassword: 'newStrongPass99' },
+    });
+    assert.equal(okChange.status, 200);
+
+    const oldLogin = await req('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'admin', password: 'bimchik2026' },
+    });
+    assert.equal(oldLogin.status, 401);
+
+    const newLogin = await req('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'admin', password: 'newStrongPass99' },
+    });
+    assert.equal(newLogin.status, 200);
+
+    // Restore original password for clean test isolation
+    const restore = await req('/api/admin/account/password', {
+      method: 'PUT',
+      cookie: newLogin.setCookie[0].split(';')[0],
+      body: { currentPassword: 'newStrongPass99', newPassword: 'bimchik2026' },
+    });
+    assert.equal(restore.status, 200);
+  });
 });
