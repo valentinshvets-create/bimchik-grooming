@@ -1521,4 +1521,117 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
     });
     assert.equal(restore.status, 200);
   });
+
+  it('assigns "any groomer" bookings strictly by tier priority: top -> senior -> master', async () => {
+    const boot = await req('/api/bootstrap');
+    const york = boot.json.services.find((s) => s.breed_name === 'Йорк' && s.weight_label === 'до 4 кг');
+    const catSvc = boot.json.services.find((s) => s.category === 'cat');
+    assert.ok(york && catSvc);
+
+    // Pick a clean future Friday (+14 days) at Salon 1 where Marina (top), Kateryna (senior), Viktoria (master), Alina (master) all work
+    const friday = addDays(nextWeekday(5), 14);
+
+    // 1. Verify availability/slots lists availableGroomers in top -> senior -> master order
+    const slotsRes = await req(
+      `/api/availability/slots?salonId=1&date=${friday}&durationMin=120&petType=dog&groomerId=any&serviceId=${york.id}`
+    );
+    assert.equal(slotsRes.status, 200);
+    const slot10 = slotsRes.json.slots.find((s) => s.time === '10:00');
+    assert.ok(slot10 && slot10.availableGroomers.length >= 3);
+    assert.equal(slot10.availableGroomers[0].tier, 'top');
+    assert.equal(slot10.availableGroomers[1].tier, 'senior');
+    assert.equal(slot10.availableGroomers[2].tier, 'master');
+
+    // 2. First "any groomer" booking at 10:00 -> assigns TOP master (Marina)
+    const b1 = await req('/api/bookings', {
+      method: 'POST',
+      body: {
+        salonId: 1,
+        groomerId: 'any',
+        date: friday,
+        startTime: '10:00',
+        petType: 'dog',
+        petName: 'Річчі 1',
+        serviceId: york.id,
+        clientName: 'Клієнт Пріоритет 1',
+        clientPhone: '+380971110001',
+      },
+    });
+    assert.equal(b1.status, 201);
+    assert.equal(b1.json.booking.groomer_tier, 'top');
+    assert.equal(b1.json.booking.total_price, york.price_top);
+
+    // 3. Second "any groomer" booking at 10:00 -> TOP is busy, assigns SENIOR master (Kateryna)
+    const b2 = await req('/api/bookings', {
+      method: 'POST',
+      body: {
+        salonId: 1,
+        groomerId: 'any',
+        date: friday,
+        startTime: '10:00',
+        petType: 'dog',
+        petName: 'Річчі 2',
+        serviceId: york.id,
+        clientName: 'Клієнт Пріоритет 2',
+        clientPhone: '+380971110002',
+      },
+    });
+    assert.equal(b2.status, 201);
+    assert.equal(b2.json.booking.groomer_tier, 'senior');
+    assert.equal(b2.json.booking.total_price, york.price_senior);
+
+    // 4. Third "any groomer" booking at 10:00 -> TOP & SENIOR are busy, assigns MASTER (Viktoria or Alina)
+    const b3 = await req('/api/bookings', {
+      method: 'POST',
+      body: {
+        salonId: 1,
+        groomerId: 'any',
+        date: friday,
+        startTime: '10:00',
+        petType: 'dog',
+        petName: 'Річчі 3',
+        serviceId: york.id,
+        clientName: 'Клієнт Пріоритет 3',
+        clientPhone: '+380971110003',
+      },
+    });
+    assert.equal(b3.status, 201);
+    assert.equal(b3.json.booking.groomer_tier, 'master');
+    assert.equal(b3.json.booking.total_price, york.price_master);
+
+    // 5. Salon 2 Friday cats: Sofia (senior) is assigned before Daryna (master)
+    const catB1 = await req('/api/bookings', {
+      method: 'POST',
+      body: {
+        salonId: 2,
+        groomerId: 'any',
+        date: friday,
+        startTime: '12:30',
+        petType: 'cat',
+        petName: 'Мурчик 1',
+        serviceId: catSvc.id,
+        clientName: 'Клієнт Кіт 1',
+        clientPhone: '+380971110004',
+      },
+    });
+    assert.equal(catB1.status, 201);
+    assert.equal(catB1.json.booking.groomer_tier, 'senior');
+
+    const catB2 = await req('/api/bookings', {
+      method: 'POST',
+      body: {
+        salonId: 2,
+        groomerId: 'any',
+        date: friday,
+        startTime: '12:30',
+        petType: 'cat',
+        petName: 'Мурчик 2',
+        serviceId: catSvc.id,
+        clientName: 'Клієнт Кіт 2',
+        clientPhone: '+380971110005',
+      },
+    });
+    assert.equal(catB2.status, 201);
+    assert.equal(catB2.json.booking.groomer_tier, 'master');
+  });
 });

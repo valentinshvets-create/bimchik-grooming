@@ -2,6 +2,7 @@ const KYIV_TZ = 'Europe/Kyiv';
 const SLOT_STEP_MIN = 30;
 const FIXED_SLOT_STARTS = [600, 750, 900]; // 10:00, 12:30, 15:00
 const SAME_DAY_LEAD_MIN = 30;
+const TIER_PRIORITY = { top: 1, senior: 2, master: 3 };
 
 function getKyivNow() {
   const now = new Date();
@@ -407,6 +408,7 @@ function getAvailableSlots(
               id: g.id,
               name: g.name,
               tier: g.tier,
+              cat_tier: g.cat_tier || '',
               avatar_color: g.avatar_color,
             });
           }
@@ -423,10 +425,17 @@ function getAvailableSlots(
             id: cs.groomer_id,
             name: cs.name,
             tier: cs.tier,
+            cat_tier: cs.cat_tier || '',
             avatar_color: cs.avatar_color,
           });
         }
       }
+
+      availableGroomers.sort(
+        (a, b) =>
+          (TIER_PRIORITY[getEffectiveTierForService(a, service)] || 9) -
+          (TIER_PRIORITY[getEffectiveTierForService(b, service)] || 9)
+      );
     }
 
     slots.push({
@@ -502,6 +511,7 @@ module.exports = {
   KYIV_TZ,
   SLOT_STEP_MIN,
   FIXED_SLOT_STARTS,
+  TIER_PRIORITY,
   VALID_BOOKING_STATUSES,
   getKyivNow,
   addDays,

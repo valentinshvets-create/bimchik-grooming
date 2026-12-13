@@ -2,6 +2,7 @@ const express = require('express');
 const crypto = require('node:crypto');
 const {
   FIXED_SLOT_STARTS,
+  TIER_PRIORITY,
   getKyivNow,
   addDays,
   minutesToTime,
@@ -293,13 +294,12 @@ function createPublicRouter(db) {
         }
       }
 
-      // Pick requested groomer or best available groomer (prefer master -> senior -> top unless requested)
+      // Pick requested groomer or highest-priority available groomer (top -> senior -> master)
       let chosenGroomer = null;
-      const tierPriority = { master: 1, senior: 2, top: 3 };
       const sortedCandidates = [...candidatesById.values()].sort(
         (a, b) =>
-          (tierPriority[getEffectiveTierForService(a, service)] || 9) -
-          (tierPriority[getEffectiveTierForService(b, service)] || 9)
+          (TIER_PRIORITY[getEffectiveTierForService(a, service)] || 9) -
+          (TIER_PRIORITY[getEffectiveTierForService(b, service)] || 9)
       );
 
       for (const g of sortedCandidates) {
