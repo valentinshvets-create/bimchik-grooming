@@ -274,13 +274,70 @@ function getEffectiveTierForService(groomer, service) {
   return groomer.tier || 'master';
 }
 
+const COMPLEX_BREED_PATTERNS = [
+  /мальт[іи]пу/i,
+  /пудел/i,
+  /ши[\s-]*тцу/i,
+  /б[іи]шон/i,
+  /мальтез/i,
+];
+
+function isComplexBreedService(service, breedName = '') {
+  const haystack = `${service?.breed_name || ''} ${breedName || ''}`.trim();
+  if (!haystack) return false;
+  return COMPLEX_BREED_PATTERNS.some((re) => re.test(haystack));
+}
+
+function isTrimmingRequest(service, serviceMode = 'complex') {
+  if (String(serviceMode || '').trim().toLowerCase() === 'trimming') return true;
+  if (service && /тримінг|триммінг|тримминг/i.test(String(service.breed_name || ''))) return true;
+  return false;
+}
+
+function checkGroomerEligibility(
+  groomer,
+  { petType = 'dog', service = null, serviceMode = 'complex', breedName = '' } = {}
+) {
+  if (!groomer) return { ok: false, reason: 'Майстра не знайдено' };
+  if (petType === 'cat' && Number(groomer.handles_cats) !== 1) {
+    return { ok: false, reason: 'Цей майстер не працює з котиками. Оберіть котомайстра.' };
+  }
+  if (isTrimmingRequest(service, serviceMode) && Number(groomer.handles_trimming) !== 1) {
+    return {
+      ok: false,
+      reason: 'Цей майстер не виконує ручний тримінг. Оберіть майстра з позначкою «Тримінг».',
+    };
+  }
+  if (
+    petType !== 'cat' &&
+    isComplexBreedService(service, breedName) &&
+    Number(groomer.handles_complex_breeds ?? 1) === 0
+  ) {
+    return {
+      ok: false,
+      reason: 'Цей майстер не приймає запис для обраної породи. Оберіть іншого доступного майстра.',
+    };
+  }
+  if (service && service.category === 'dog_complex' && service.price_top === 0) {
+    // Services explicitly marked "-" for top master (e.g. Японський Шпіц has price_top = 0)
+    if ((service.price_master || service.price_senior) && groomer.tier === 'top') {
+      return { ok: false, reason: 'Ця послуга недоступна для обраної категорії майстра.' };
+    }
+  }
+  return { ok: true, reason: null };
+}
+
 /**
- * Filter active groomers compatible with petType & optionally service tier availability.
+ * Filter active groomers compatible with petType, service, serviceMode & breed restrictions.
  */
-function getEligibleGroomers(db, { salonId, dateStr, petType = 'dog', groomerId = null, service = null }) {
+function getEligibleGroomers(
+  db,
+  { salonId, dateStr, petType = 'dog', groomerId = null, service = null, serviceMode = 'complex', breedName = '' }
+) {
   let groomers = db
     .prepare(
-      `SELECT id, name, slug, tier, cat_tier, bio, specialties, handles_cats, handles_large_dogs, avatar_color
+      `SELECT id, name, slug, tier, cat_tier, bio, specialties,
+              handles_cats, handles_large_dogs, handles_trimming, handles_complex_breeds, avatar_color
        FROM groomers
        WHERE active = 1
        ORDER BY sort_order ASC, id ASC`
@@ -290,15 +347,9 @@ function getEligibleGroomers(db, { salonId, dateStr, petType = 'dog', groomerId 
   if (groomerId && groomerId !== 'any') {
     groomers = groomers.filter((g) => Number(g.id) === Number(groomerId));
   }
-  if (petType === 'cat') {
-    groomers = groomers.filter((g) => g.handles_cats === 1);
-  }
-  if (service && service.category === 'dog_complex' && service.price_top === 0) {
-    // Services explicitly marked "-" for top master (e.g. Японський Шпіц has price_top = 0)
-    if (service.price_master || service.price_senior) {
-      groomers = groomers.filter((g) => g.tier !== 'top');
-    }
-  }
+  groomers = groomers.filter((g) =>
+    checkGroomerEligibility(g, { petType, service, serviceMode, breedName }).ok
+  );
 
   const eligible = [];
   for (const g of groomers) {
@@ -311,14 +362,17 @@ function getEligibleGroomers(db, { salonId, dateStr, petType = 'dog', groomerId 
 }
 
 /**
- * Fetch manually added open booking slots ("віконця") for a salon + date, filtered by groomer/pet/service eligibility.
+ * Fetch manually added open booking slots ("віконця") for a salon + date, filtered by groomer/pet/service/mode eligibility.
  */
-function getCustomSlotsForDate(db, { salonId, dateStr, petType = 'dog', groomerId = null, service = null }) {
+function getCustomSlotsForDate(
+  db,
+  { salonId, dateStr, petType = 'dog', groomerId = null, service = null, serviceMode = 'complex', breedName = '' }
+) {
   let rows = db
     .prepare(
       `SELECT cs.id, cs.salon_id, cs.groomer_id, cs.date, cs.start_min, cs.duration_min, cs.end_min, cs.note,
               g.name, g.slug, g.tier, g.cat_tier, g.bio, g.specialties,
-              g.handles_cats, g.handles_large_dogs, g.avatar_color
+              g.handles_cats, g.handles_large_dogs, g.handles_trimming, g.handles_complex_breeds, g.avatar_color
        FROM custom_slots cs
        JOIN groomers g ON g.id = cs.groomer_id
        WHERE cs.salon_id = ? AND cs.date = ? AND g.active = 1
@@ -329,38 +383,54 @@ function getCustomSlotsForDate(db, { salonId, dateStr, petType = 'dog', groomerI
   if (groomerId && groomerId !== 'any') {
     rows = rows.filter((r) => Number(r.groomer_id) === Number(groomerId));
   }
-  if (petType === 'cat') {
-    rows = rows.filter((r) => r.handles_cats === 1);
-  }
-  if (service && service.category === 'dog_complex' && service.price_top === 0) {
-    if (service.price_master || service.price_senior) {
-      rows = rows.filter((r) => r.tier !== 'top');
-    }
-  }
+  rows = rows.filter((r) =>
+    checkGroomerEligibility(r, { petType, service, serviceMode, breedName }).ok
+  );
   return rows;
 }
 
 /**
- * Compute all slots for a salon + date + duration + petType (+ optional groomerId, service).
+ * Compute all slots for a salon + date + duration + petType (+ optional groomerId, service, serviceMode, breedName).
  * Merges the 3 fixed daily slots (10:00, 12:30, 15:00) for scheduled groomers with any manually
  * added open windows (custom_slots) whose duration can accommodate the requested service.
  */
 function getAvailableSlots(
   db,
-  { salonId, dateStr, durationMin = 120, petType = 'dog', groomerId = null, service = null, excludeBookingId = null, includePast = false }
+  {
+    salonId,
+    dateStr,
+    durationMin = 120,
+    petType = 'dog',
+    groomerId = null,
+    service = null,
+    serviceMode = 'complex',
+    breedName = '',
+    excludeBookingId = null,
+    includePast = false,
+  }
 ) {
   const kyivNow = getKyivNow();
   if (!includePast && dateStr < kyivNow.date) {
     return { date: dateStr, slots: [], workingGroomers: [] };
   }
 
-  const eligible = getEligibleGroomers(db, { salonId, dateStr, petType, groomerId, service });
+  const eligible = getEligibleGroomers(db, {
+    salonId,
+    dateStr,
+    petType,
+    groomerId,
+    service,
+    serviceMode,
+    breedName,
+  });
   const fittingCustomSlots = getCustomSlotsForDate(db, {
     salonId,
     dateStr,
     petType,
     groomerId,
     service,
+    serviceMode,
+    breedName,
   }).filter((cs) => Number(cs.duration_min) >= Number(durationMin));
 
   if (!eligible.length && !fittingCustomSlots.length) {
@@ -483,7 +553,10 @@ function getAvailableSlots(
 /**
  * Build a multi-day summary (e.g. 21 days) so the mobile date strip shows badges/availability.
  */
-function getDaysAvailability(db, { salonId, startDate, days = 21, durationMin = 120, petType = 'dog', groomerId = null, service = null }) {
+function getDaysAvailability(
+  db,
+  { salonId, startDate, days = 21, durationMin = 120, petType = 'dog', groomerId = null, service = null, serviceMode = 'complex', breedName = '' }
+) {
   const result = [];
   for (let i = 0; i < days; i++) {
     const dateStr = addDays(startDate, i);
@@ -494,6 +567,8 @@ function getDaysAvailability(db, { salonId, startDate, days = 21, durationMin = 
       petType,
       groomerId,
       service,
+      serviceMode,
+      breedName,
     });
     const freeCount = slots.filter((s) => s.available).length;
     result.push({
@@ -527,6 +602,9 @@ module.exports = {
   isGroomerIntervalFree,
   isGroomerFree,
   computePriceQuote,
+  isComplexBreedService,
+  isTrimmingRequest,
+  checkGroomerEligibility,
   getEligibleGroomers,
   getCustomSlotsForDate,
   getEffectiveTierForService,

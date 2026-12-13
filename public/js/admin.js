@@ -2632,6 +2632,10 @@
                 <input type="checkbox" class="ge-trimming" ${g.handles_trimming ? 'checked' : ''} />
                 <span>Тримінг</span>
               </label>
+              <label class="toggle-label" title="Дозволити онлайн-запис на породи: Мальтіпу, Пудель, Той Пудель, Ши-тцу, Бішон Фрізе, Мальтезе">
+                <input type="checkbox" class="ge-complex-breeds" ${g.handles_complex_breeds !== 0 ? 'checked' : ''} />
+                <span>Мальтіпу, пудель, ши-тцу, бішон, мальтезе</span>
+              </label>
               <div class="groomer-color-row" style="margin-left:auto;">
                 <span style="font-size:0.78rem; font-weight:700; color:var(--ink-500);">Колір у календарі:</span>
                 <div class="color-swatches">
@@ -2702,6 +2706,9 @@
             <label class="toggle-label"><input type="checkbox" id="ng-cats" /> <span>Працює з котами</span></label>
             <label class="toggle-label"><input type="checkbox" id="ng-large" checked /> <span>Працює з великими собаками</span></label>
             <label class="toggle-label"><input type="checkbox" id="ng-trimming" /> <span>Тримінг</span></label>
+            <label class="toggle-label" title="Дозволити онлайн-запис на породи: Мальтіпу, Пудель, Той Пудель, Ши-тцу, Бішон Фрізе, Мальтезе">
+              <input type="checkbox" id="ng-complex-breeds" checked /> <span>Мальтіпу, пудель, ши-тцу, бішон, мальтезе</span>
+            </label>
             <div class="groomer-color-row" style="margin-left:auto;">
               <span style="font-size:0.78rem; font-weight:700; color:var(--ink-500);">Колір:</span>
               <input type="color" id="ng-color" class="input groomer-color-picker" value="${defaultNewColor}" />
@@ -2793,6 +2800,7 @@
           handles_cats: handlesCats,
           handles_large_dogs: form.querySelector('.ge-large').checked,
           handles_trimming: form.querySelector('.ge-trimming').checked,
+          handles_complex_breeds: form.querySelector('.ge-complex-breeds').checked,
           avatar_color: colorInput.value,
         };
         if (stagedPhotoDataUrl) body.photo_data_url = stagedPhotoDataUrl;
@@ -2885,6 +2893,7 @@
             handlesCats: document.getElementById('ng-cats').checked,
             handlesLargeDogs: document.getElementById('ng-large').checked,
             handlesTrimming: document.getElementById('ng-trimming').checked,
+            handlesComplexBreeds: document.getElementById('ng-complex-breeds').checked,
             photoDataUrl: newPhotoDataUrl || undefined,
           },
         });

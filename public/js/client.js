@@ -124,10 +124,75 @@
     return { totalPrice, display, durationMin };
   }
 
+  const COMPLEX_BREED_PATTERNS = [
+    /мальт[іи]пу/i,
+    /пудел/i,
+    /ши[\s-]*тцу/i,
+    /б[іи]шон/i,
+    /мальтез/i,
+  ];
+
+  function isComplexBreedService(service) {
+    const haystack = String(service?.breed_name || '').trim();
+    if (!haystack) return false;
+    return COMPLEX_BREED_PATTERNS.some((re) => re.test(haystack));
+  }
+
+  function isTrimmingSelection(service, serviceMode = state.booking.serviceMode) {
+    if (String(serviceMode || '').trim().toLowerCase() === 'trimming') return true;
+    if (service && /тримінг|триммінг|тримминг/i.test(String(service.breed_name || ''))) return true;
+    return false;
+  }
+
   function getEffectiveTierForService(groomer, service) {
     if (!groomer) return 'master';
     if (service?.category === 'cat' && groomer.cat_tier === 'top') return 'top';
     return groomer.tier || 'master';
+  }
+
+  function isGroomerEligibleForSelection(
+    groomer,
+    {
+      salonId = null,
+      petType = state.booking.petType,
+      service = getSelectedService(),
+      serviceMode = state.booking.serviceMode,
+    } = {}
+  ) {
+    if (!groomer) return false;
+    if (salonId && !groomer.workingSalonIds.includes(salonId)) return false;
+    if (petType === 'cat' && !groomer.handles_cats) return false;
+    if (isTrimmingSelection(service, serviceMode) && !groomer.handles_trimming) return false;
+    if (petType !== 'cat' && isComplexBreedService(service) && Number(groomer.handles_complex_breeds ?? 1) === 0) {
+      return false;
+    }
+    if (service?.category === 'dog_complex' && service.price_top === 0) {
+      if ((service.price_master || service.price_senior) && groomer.tier === 'top') return false;
+    }
+    return true;
+  }
+
+  function getEligibleGroomersForSelection(salonId = state.booking.salonId) {
+    const svc = getSelectedService();
+    return state.groomers.filter((g) =>
+      isGroomerEligibleForSelection(g, {
+        salonId,
+        petType: state.booking.petType,
+        service: svc,
+        serviceMode: state.booking.serviceMode,
+      })
+    );
+  }
+
+  function ensureSalonHasEligibleGroomers() {
+    const b = state.booking;
+    if (getEligibleGroomersForSelection(b.salonId).length > 0) return false;
+    const alt = state.salons.find((s) => getEligibleGroomersForSelection(s.id).length > 0);
+    if (alt) {
+      b.salonId = alt.id;
+      return true;
+    }
+    return false;
   }
 
   function getCurrentQuote() {
@@ -136,6 +201,24 @@
     if (state.booking.groomerId && state.booking.groomerId !== 'any') {
       const g = state.groomers.find((x) => x.id === state.booking.groomerId);
       return calcQuoteForTier(svc, getEffectiveTierForService(g, svc));
+    }
+    const eligible = getEligibleGroomersForSelection(state.booking.salonId);
+    if (eligible.length > 0) {
+      const quotes = eligible.map((g) => calcQuoteForTier(svc, getEffectiveTierForService(g, svc)));
+      let minQ = quotes[0];
+      let maxQ = quotes[0];
+      for (const q of quotes) {
+        if (q.totalPrice < minQ.totalPrice) minQ = q;
+        if (q.totalPrice > maxQ.totalPrice) maxQ = q;
+      }
+      if (minQ.totalPrice !== maxQ.totalPrice && !minQ.display.includes('–')) {
+        return {
+          totalPrice: minQ.totalPrice,
+          display: `${minQ.totalPrice}–${maxQ.totalPrice} грн`,
+          durationMin: minQ.durationMin,
+        };
+      }
+      return minQ;
     }
     const qM = calcQuoteForTier(svc, 'master');
     const qT = calcQuoteForTier(svc, 'top');
@@ -496,6 +579,10 @@
 
     b.addonIds = Array.isArray(preset.addonIds) ? [...preset.addonIds] : [];
 
+    if (!preset.salonId) {
+      ensureSalonHasEligibleGroomers();
+    }
+
     document.getElementById('booking-sheet').classList.add('open');
     document.body.style.overflow = 'hidden';
     renderBookingStep();
@@ -538,7 +625,8 @@
     const backBtn = document.getElementById('btn-book-back');
     const nextBtn = document.getElementById('btn-book-next');
     backBtn.style.display = b.step > 1 ? 'inline-flex' : 'none';
-    nextBtn.disabled = b.submitting;
+    const noEligibleOnStep2 = b.step === 2 && getEligibleGroomersForSelection(b.salonId).length === 0;
+    nextBtn.disabled = b.submitting || noEligibleOnStep2;
     nextBtn.textContent =
       b.step === 4 ? (b.submitting ? 'Записуємо...' : 'Підтвердити запис ✓') : 'Далі →';
   }
@@ -546,6 +634,18 @@
   function renderBookingStep() {
     const b = state.booking;
     const body = document.getElementById('booking-body');
+
+    if (b.step === 2 && !b.createdBooking) {
+      const eligible = getEligibleGroomersForSelection(b.salonId);
+      if (eligible.length === 0) {
+        b.groomerId = 'any';
+      } else if (eligible.length === 1) {
+        b.groomerId = eligible[0].id;
+      } else if (b.groomerId !== 'any' && !eligible.some((g) => g.id === b.groomerId)) {
+        b.groomerId = 'any';
+      }
+    }
+
     updateBookingChrome();
 
     if (b.createdBooking) {
@@ -638,6 +738,21 @@
         </div>`;
     }
 
+    let salonNoticeHtml = '';
+    if (svc && getEligibleGroomersForSelection(b.salonId).length === 0) {
+      const altSalon = state.salons.find((s) => s.id !== b.salonId && getEligibleGroomersForSelection(s.id).length > 0);
+      if (altSalon) {
+        const altNames = getEligibleGroomersForSelection(altSalon.id)
+          .map((g) => g.name.split(' ')[0])
+          .join(', ');
+        salonNoticeHtml = `
+          <div style="padding:10px 12px; border-radius:var(--radius-sm); background:#fffbeb; border:1px solid #fcd34d; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; font-size:0.82rem; color:#92400e;">
+            <span><strong>Увага:</strong> цю послугу виконує майстер <strong>${escapeHtml(altNames)}</strong> у салоні <strong>${escapeHtml(altSalon.short_name)}</strong>.</span>
+            <button type="button" class="btn btn-soft btn-xs" data-switch-salon="${altSalon.id}">Обрати ${escapeHtml(altSalon.short_name)}</button>
+          </div>`;
+      }
+    }
+
     const relevantAddons = state.addons.filter((a) => b.petType === 'dog' || a.pet_type === 'any');
 
     body.innerHTML = `
@@ -690,6 +805,7 @@
       </div>
 
       ${modeHtml}
+      ${salonNoticeHtml}
 
       <div class="field">
         <label>4. Додаткові опції (за бажанням)</label>
@@ -730,6 +846,17 @@
       });
     });
 
+    body.querySelectorAll('[data-switch-salon]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        b.salonId = Number(btn.dataset.switchSalon);
+        b.groomerId = 'any';
+        b.date = '';
+        b.startMin = null;
+        b.startTime = '';
+        renderBookingStep();
+      });
+    });
+
     body.querySelectorAll('[data-pick-pet]').forEach((btn) => {
       btn.addEventListener('click', () => {
         b.petType = btn.dataset.pickPet;
@@ -742,6 +869,7 @@
         );
         b.serviceId = first ? first.id : null;
         b.serviceMode = 'complex';
+        ensureSalonHasEligibleGroomers();
         renderBookingStep();
       });
     });
@@ -762,6 +890,7 @@
       btn.addEventListener('click', () => {
         b.serviceId = Number(btn.dataset.pickService);
         b.serviceMode = 'complex';
+        ensureSalonHasEligibleGroomers();
         renderBookingStep();
       });
     });
@@ -769,6 +898,7 @@
     body.querySelectorAll('[data-set-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         b.serviceMode = btn.dataset.setMode;
+        ensureSalonHasEligibleGroomers();
         renderBookingStep();
       });
     });
@@ -804,29 +934,37 @@
     const svc = getSelectedService();
     const salon = state.salons.find((s) => s.id === b.salonId);
 
-    const eligibleGroomers = state.groomers.filter((g) => {
-      if (!g.workingSalonIds.includes(b.salonId)) return false;
-      if (b.petType === 'cat' && !g.handles_cats) return false;
-      if (svc?.category === 'dog_complex' && svc.price_top === 0 && g.tier === 'top') return false;
-      return true;
-    });
-
-    if (b.groomerId !== 'any' && !eligibleGroomers.some((g) => g.id === b.groomerId)) {
-      b.groomerId = 'any';
-    }
+    const eligibleGroomers = getEligibleGroomersForSelection(b.salonId);
 
     const anyQuote = getCurrentQuote();
     const svcSummary = svc
       ? `${svc.breed_name}${svc.weight_label ? ` (${svc.weight_label})` : ''}`
       : '';
 
-    body.innerHTML = `
-      <div style="font-size:0.86rem; color: var(--ink-500);">
-        Салон: <strong style="color:var(--ink-900);">${escapeHtml(salon?.short_name || '')}</strong> ·
-        Послуга: <strong style="color:var(--ink-900);">${escapeHtml(svcSummary)}</strong>
-      </div>
+    let contentHtml = '';
+    if (eligibleGroomers.length === 0) {
+      const otherSalons = state.salons.filter(
+        (s) => s.id !== b.salonId && getEligibleGroomersForSelection(s.id).length > 0
+      );
+      const switchButtonsHtml = otherSalons
+        .map((s) => {
+          const names = getEligibleGroomersForSelection(s.id)
+            .map((g) => g.name.split(' ')[0])
+            .join(', ');
+          return `<button type="button" class="btn btn-primary btn-sm" data-switch-salon="${s.id}">Обрати ${escapeHtml(s.short_name)} (${escapeHtml(names)})</button>`;
+        })
+        .join('');
 
-      <div class="groomer-pick-list">
+      contentHtml = `
+        <div class="empty-state" style="display:flex; flex-direction:column; align-items:center; gap:10px; text-align:center;">
+          <h4>У салоні ${escapeHtml(salon?.short_name || '')} немає майстрів для обраної послуги</h4>
+          <p style="margin:0;">Оберіть інший салон або змініть послугу на попередньому кроці.</p>
+          ${switchButtonsHtml ? `<div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin-top:4px;">${switchButtonsHtml}</div>` : ''}
+        </div>`;
+    } else {
+      const anyCardHtml =
+        eligibleGroomers.length >= 2
+          ? `
         <button type="button" class="groomer-pick-card ${b.groomerId === 'any' ? 'selected' : ''}" data-choose-groomer="any">
           <div class="groomer-pick-left">
             <div class="avatar-circle" style="background: linear-gradient(135deg, #1fa2df, #0f85be);">★</div>
@@ -839,7 +977,12 @@
             <strong class="tabular">${escapeHtml(anyQuote.display)}</strong>
             <small>~${anyQuote.durationMin} хв</small>
           </div>
-        </button>
+        </button>`
+          : '';
+
+      contentHtml = `
+      <div class="groomer-pick-list">
+        ${anyCardHtml}
 
         ${eligibleGroomers
           .map((g) => {
@@ -865,8 +1008,28 @@
             </button>`;
           })
           .join('')}
+      </div>`;
+    }
+
+    body.innerHTML = `
+      <div style="font-size:0.86rem; color: var(--ink-500);">
+        Салон: <strong style="color:var(--ink-900);">${escapeHtml(salon?.short_name || '')}</strong> ·
+        Послуга: <strong style="color:var(--ink-900);">${escapeHtml(svcSummary)}${isTrimmingSelection(svc, b.serviceMode) ? ' · Тримінг' : ''}</strong>
       </div>
+
+      ${contentHtml}
     `;
+
+    body.querySelectorAll('[data-switch-salon]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        b.salonId = Number(btn.dataset.switchSalon);
+        b.groomerId = 'any';
+        b.date = '';
+        b.startMin = null;
+        b.startTime = '';
+        renderBookingStep();
+      });
+    });
 
     body.querySelectorAll('[data-choose-groomer]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -891,6 +1054,7 @@
         durationMin: String(quote.durationMin),
         petType: b.petType,
         groomerId: String(b.groomerId),
+        serviceMode: b.serviceMode || 'complex',
         days: '21',
       });
       if (b.serviceId) daysParams.set('serviceId', String(b.serviceId));
@@ -926,6 +1090,7 @@
         durationMin: String(quote.durationMin),
         petType: b.petType,
         groomerId: String(b.groomerId),
+        serviceMode: b.serviceMode || 'complex',
       });
       if (b.serviceId) params.set('serviceId', String(b.serviceId));
       const res = await api(`/api/availability/slots?${params}`);
@@ -1132,6 +1297,10 @@
       b.step = 2;
       renderBookingStep();
     } else if (b.step === 2) {
+      if (getEligibleGroomersForSelection(b.salonId).length === 0) {
+        toast('У цьому салоні немає майстрів для обраної послуги. Оберіть інший салон.', 'error');
+        return;
+      }
       b.step = 3;
       await loadAvailabilityAndSlots();
     } else if (b.step === 3) {

@@ -11,6 +11,7 @@ const {
   getAvailableSlots,
   getDaysAvailability,
   getEligibleGroomers,
+  checkGroomerEligibility,
   getCustomSlotsForDate,
   getEffectiveTierForService,
   isGroomerIntervalFree,
@@ -124,6 +125,8 @@ function createPublicRouter(db) {
     const petType = req.query.petType === 'cat' ? 'cat' : 'dog';
     const groomerId = req.query.groomerId && req.query.groomerId !== 'any' ? Number(req.query.groomerId) : null;
     const serviceId = req.query.serviceId ? Number(req.query.serviceId) : null;
+    const serviceMode = String(req.query.serviceMode || 'complex');
+    const breedName = String(req.query.breedName || '').trim();
     const daysCount = Math.max(7, Math.min(31, Number(req.query.days) || 21));
 
     if (!salonId) {
@@ -143,6 +146,8 @@ function createPublicRouter(db) {
       petType,
       groomerId,
       service,
+      serviceMode,
+      breedName,
     });
 
     res.json({ startDate, days });
@@ -155,6 +160,8 @@ function createPublicRouter(db) {
     const petType = req.query.petType === 'cat' ? 'cat' : 'dog';
     const groomerId = req.query.groomerId && req.query.groomerId !== 'any' ? Number(req.query.groomerId) : null;
     const serviceId = req.query.serviceId ? Number(req.query.serviceId) : null;
+    const serviceMode = String(req.query.serviceMode || 'complex');
+    const breedName = String(req.query.breedName || '').trim();
 
     if (!salonId || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
       return res.status(400).json({ error: 'Невірний салон або дата' });
@@ -171,6 +178,8 @@ function createPublicRouter(db) {
       petType,
       groomerId,
       service,
+      serviceMode,
+      breedName,
     });
     res.json(data);
   });
@@ -213,6 +222,21 @@ function createPublicRouter(db) {
       ? db.prepare('SELECT * FROM services WHERE id = ? AND active = 1').get(serviceId)
       : null;
 
+    if (requestedGroomerId) {
+      const requestedGroomer = db
+        .prepare('SELECT * FROM groomers WHERE id = ? AND active = 1')
+        .get(requestedGroomerId);
+      const elig = checkGroomerEligibility(requestedGroomer, {
+        petType,
+        service,
+        serviceMode,
+        breedName,
+      });
+      if (!elig.ok) {
+        return res.status(400).json({ error: elig.reason });
+      }
+    }
+
     const addons = addonIds.length
       ? db
           .prepare(
@@ -236,6 +260,8 @@ function createPublicRouter(db) {
             petType,
             groomerId: requestedGroomerId,
             service,
+            serviceMode,
+            breedName,
           })
         : [];
 
@@ -245,6 +271,8 @@ function createPublicRouter(db) {
         petType,
         groomerId: requestedGroomerId,
         service,
+        serviceMode,
+        breedName,
       }).filter((cs) => Number(cs.start_min) === startMin);
 
       if (!isFixedStart && !matchingCustomSlots.length) {

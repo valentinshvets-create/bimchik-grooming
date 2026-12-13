@@ -1051,6 +1051,12 @@ function createAdminRouter(db) {
         ? 1
         : 0;
     const handlesTrimming = (b.handlesTrimming ?? b.handles_trimming) ? 1 : 0;
+    const handlesComplexBreeds =
+      (b.handlesComplexBreeds ?? b.handles_complex_breeds) === undefined
+        ? 1
+        : (b.handlesComplexBreeds ?? b.handles_complex_breeds)
+        ? 1
+        : 0;
     const rawCatTier = String(b.cat_tier ?? b.catTier ?? '').trim();
     const catTier = handlesCats && rawCatTier === 'top' ? 'top' : '';
     const photoDataUrl = b.photoDataUrl ?? b.photo_data_url ?? '';
@@ -1074,9 +1080,9 @@ function createAdminRouter(db) {
         .prepare(
           `INSERT INTO groomers (
              slug, name, tier, cat_tier, role_title, bio, specialties,
-             handles_cats, handles_large_dogs, handles_trimming, primary_salon_id,
+             handles_cats, handles_large_dogs, handles_trimming, handles_complex_breeds, primary_salon_id,
              avatar_color, photo_url, instagram, sort_order
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, '', ?, 99)`
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, '', ?, 99)`
         )
         .run(
           slug,
@@ -1089,6 +1095,7 @@ function createAdminRouter(db) {
           handlesCats,
           handlesLargeDogs,
           handlesTrimming,
+          handlesComplexBreeds,
           validColor,
           instagram
         );
@@ -1162,6 +1169,14 @@ function createAdminRouter(db) {
         : g.handles_trimming
         ? 1
         : 0;
+    const nextHandlesComplexBreeds =
+      b.handles_complex_breeds !== undefined || b.handlesComplexBreeds !== undefined
+        ? (b.handles_complex_breeds ?? b.handlesComplexBreeds)
+          ? 1
+          : 0
+        : g.handles_complex_breeds !== 0
+        ? 1
+        : 0;
     const nextCatTierRaw =
       b.cat_tier !== undefined || b.catTier !== undefined
         ? String(b.cat_tier ?? b.catTier ?? '').trim()
@@ -1220,7 +1235,7 @@ function createAdminRouter(db) {
       db.prepare(
         `UPDATE groomers
          SET name = ?, tier = ?, cat_tier = ?, role_title = ?, bio = ?, specialties = ?,
-             instagram = ?, handles_cats = ?, handles_large_dogs = ?, handles_trimming = ?,
+             instagram = ?, handles_cats = ?, handles_large_dogs = ?, handles_trimming = ?, handles_complex_breeds = ?,
              primary_salon_id = NULL, avatar_color = ?, photo_url = ?, active = ?
          WHERE id = ?`
       ).run(
@@ -1234,6 +1249,7 @@ function createAdminRouter(db) {
         nextHandlesCats,
         nextHandlesLarge,
         nextHandlesTrimming,
+        nextHandlesComplexBreeds,
         nextColor,
         nextPhotoUrl,
         nextActive,

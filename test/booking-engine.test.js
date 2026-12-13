@@ -1634,4 +1634,317 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
     assert.equal(catB2.status, 201);
     assert.equal(catB2.json.booking.groomer_tier, 'master');
   });
+
+  it('restricts complex breeds (Мальтіпу, Пудель, Той Пудель, Ши-тцу, Бішон Фрізе, Мальтезе) and trimming-only booking strictly to eligible groomers', async () => {
+    const aLogin = await req('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'admin', password: 'bimchik2026' },
+    });
+    assert.equal(aLogin.status, 200);
+    const aCookie = aLogin.setCookie[0].split(';')[0];
+
+    // 1. Verify Unicode Cyrillic migration on a legacy DB lacking handles_complex_breeds column
+    const migDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bimchik-mig-complex-'));
+    try {
+      const { DatabaseSync } = require('node:sqlite');
+      const legacyDb = new DatabaseSync(path.join(migDir, 'bimchik.db'));
+      legacyDb.exec(`
+        CREATE TABLE salons (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
+          short_name TEXT NOT NULL, district TEXT NOT NULL, address TEXT NOT NULL, phone TEXT NOT NULL,
+          hours_text TEXT NOT NULL, badge TEXT DEFAULT '', description TEXT DEFAULT '',
+          rating REAL DEFAULT 4.9, reviews_count INTEGER DEFAULT 0, map_query TEXT NOT NULL,
+          lat REAL, lng REAL, active INTEGER DEFAULT 1
+        );
+        CREATE TABLE groomers (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
+          tier TEXT NOT NULL, cat_tier TEXT DEFAULT '', role_title TEXT NOT NULL,
+          bio TEXT DEFAULT '', specialties TEXT DEFAULT '', handles_cats INTEGER DEFAULT 0,
+          handles_large_dogs INTEGER DEFAULT 1, handles_trimming INTEGER DEFAULT 0,
+          primary_salon_id INTEGER, avatar_color TEXT DEFAULT '#28A9E0', photo_url TEXT DEFAULT '',
+          instagram TEXT DEFAULT '', sort_order INTEGER DEFAULT 0, active INTEGER DEFAULT 1
+        );
+      `);
+      legacyDb
+        .prepare(
+          `INSERT INTO salons (slug, name, short_name, district, address, phone, hours_text, map_query)
+           VALUES ('s1', 'S1', 'S1', 'D', 'A', 'P', 'H', 'M')`
+        )
+        .run();
+      const insG = legacyDb.prepare(
+        `INSERT INTO groomers (slug, name, tier, role_title, handles_trimming, sort_order)
+         VALUES (?, ?, ?, 'Майстер', ?, ?)`
+      );
+      const prodSample = [
+        ['marina', 'Вероніка', 'top', 0, 1],
+        ['viktoria', 'Вікторія', 'master', 0, 2],
+        ['kateryna', 'Катерина', 'senior', 0, 3],
+        ['alina', 'Аліна', 'top', 0, 4],
+        ['sofia', 'Віта', 'senior', 1, 5],
+        ['daryna', 'Олександра', 'master', 0, 6],
+        ['aliona-4886', 'Альона', 'master', 0, 7],
+        ['nika-8793', 'Ніка', 'master', 0, 8],
+        ['valeria-3758', 'Валерія', 'master', 0, 9],
+      ];
+      for (const [slug, name, tier, trim, ord] of prodSample) {
+        insG.run(slug, name, tier, trim, ord);
+      }
+      legacyDb.close();
+
+      const prevDir = process.env.DATA_DIR;
+      process.env.DATA_DIR = migDir;
+      delete require.cache[require.resolve('../src/db')];
+      try {
+        const { initDb } = require('../src/db');
+        const migratedDb = initDb();
+        const rows = migratedDb.prepare('SELECT name, handles_complex_breeds FROM groomers ORDER BY sort_order ASC').all();
+        const byName = Object.fromEntries(rows.map((r) => [r.name, r.handles_complex_breeds]));
+        migratedDb.close();
+
+        assert.equal(byName['Валерія'], 0);
+        assert.equal(byName['Ніка'], 0);
+        assert.equal(byName['Олександра'], 0);
+        assert.equal(byName['Вікторія'], 0);
+        assert.equal(byName['Альона'], 0);
+        assert.equal(byName['Вероніка'], 1);
+        assert.equal(byName['Катерина'], 1);
+        assert.equal(byName['Аліна'], 1);
+        assert.equal(byName['Віта'], 1);
+      } finally {
+        process.env.DATA_DIR = prevDir;
+        delete require.cache[require.resolve('../src/db')];
+      }
+    } finally {
+      fs.rmSync(migDir, { recursive: true, force: true });
+    }
+
+    // 2. Fetch services & groomers on main test server
+    const boot = await req('/api/bootstrap');
+    const viktoria = boot.json.groomers.find((g) => g.slug === 'viktoria');
+    const alina = boot.json.groomers.find((g) => g.slug === 'alina');
+    const kateryna = boot.json.groomers.find((g) => g.slug === 'kateryna');
+    assert.equal(viktoria.handles_complex_breeds, 0);
+    assert.equal(alina.handles_complex_breeds, 1);
+
+    const restrictedBreedQueries = ['Мальтіпу', 'Пудель', 'Той Пудель', 'Ши-тцу', 'Бішон Фрізе', 'Мальтезе'];
+    const tuesday = addDays(nextWeekday(2), 21); // clear Tuesday at Salon 1 (Viktoria, Kateryna, Alina work; Marina works Salon 2)
+
+    // 3. All 6 restricted breeds exclude Viktoria in availability AND reject direct booking (400) for both complex and hygiene
+    for (const breedLabel of restrictedBreedQueries) {
+      const svc = boot.json.services.find((s) => s.breed_name.includes(breedLabel));
+      assert.ok(svc, `Service should exist for ${breedLabel}`);
+
+      const slotsRes = await req(
+        `/api/availability/slots?salonId=1&date=${tuesday}&durationMin=120&petType=dog&serviceId=${svc.id}`
+      );
+      assert.equal(slotsRes.status, 200);
+      assert.ok(
+        !slotsRes.json.workingGroomers.some((g) => g.id === viktoria.id),
+        `Viktoria must not be listed for ${breedLabel}`
+      );
+
+      const rejectComplex = await req('/api/bookings', {
+        method: 'POST',
+        body: {
+          salonId: 1,
+          groomerId: viktoria.id,
+          date: tuesday,
+          startTime: '10:00',
+          petType: 'dog',
+          serviceId: svc.id,
+          serviceMode: 'complex',
+          clientName: 'Тест Порода',
+          clientPhone: '+380971119900',
+        },
+      });
+      assert.equal(rejectComplex.status, 400, `Direct booking to Viktoria for ${breedLabel} must return 400`);
+
+      if (svc.price_hygiene) {
+        const rejectHyg = await req('/api/bookings', {
+          method: 'POST',
+          body: {
+            salonId: 1,
+            groomerId: viktoria.id,
+            date: tuesday,
+            startTime: '12:30',
+            petType: 'dog',
+            serviceId: svc.id,
+            serviceMode: 'hygiene',
+            clientName: 'Тест Гігієна',
+            clientPhone: '+380971119901',
+          },
+        });
+        assert.equal(rejectHyg.status, 400, `Hygiene booking to Viktoria for ${breedLabel} must return 400`);
+      }
+    }
+
+    // Manual custom_slot for Viktoria also cannot be booked for Бішон Фрізе
+    const bichon = boot.json.services.find((s) => s.breed_name === 'Бішон Фрізе');
+    const customVik = await req('/api/admin/custom-slots', {
+      method: 'POST',
+      cookie: aCookie,
+      body: { salonId: 1, groomerId: viktoria.id, date: tuesday, startTime: '18:00', durationMin: 150 },
+    });
+    assert.equal(customVik.status, 201);
+    const bichonSlots = await req(
+      `/api/availability/slots?salonId=1&date=${tuesday}&durationMin=120&petType=dog&serviceId=${bichon.id}`
+    );
+    assert.ok(
+      !bichonSlots.json.slots.some((s) => s.time === '18:00' && s.available),
+      'Viktoria custom slot must not open Бішон Фрізе'
+    );
+
+    // 4. "Any groomer" booking for Мальтіпу never assigns Viktoria even when Alina and Kateryna are occupied
+    const maltipoo = boot.json.services.find((s) => s.breed_name === 'Мальтіпу');
+    const york = boot.json.services.find((s) => s.breed_name === 'Йорк' && s.weight_label === 'до 4 кг');
+
+    // Йорк still allows Viktoria directly!
+    const yorkVik = await req('/api/bookings', {
+      method: 'POST',
+      body: {
+        salonId: 1,
+        groomerId: viktoria.id,
+        date: tuesday,
+        startTime: '10:00',
+        petType: 'dog',
+        serviceId: york.id,
+        clientName: 'Клієнт Йорк',
+        clientPhone: '+380971119902',
+      },
+    });
+    assert.equal(yorkVik.status, 201);
+
+    // Book Alina & Kateryna at 15:00 on Tuesday, leaving ONLY Viktoria free at 15:00 -> Maltipoo "any" must 409
+    for (const g of [alina, kateryna]) {
+      const fill = await req('/api/bookings', {
+        method: 'POST',
+        body: {
+          salonId: 1,
+          groomerId: g.id,
+          date: tuesday,
+          startTime: '15:00',
+          petType: 'dog',
+          serviceId: york.id,
+          clientName: 'Клієнт 15',
+          clientPhone: '+380971119903',
+        },
+      });
+      assert.equal(fill.status, 201);
+    }
+    const maltipooNoOne = await req('/api/bookings', {
+      method: 'POST',
+      body: {
+        salonId: 1,
+        groomerId: 'any',
+        date: tuesday,
+        startTime: '15:00',
+        petType: 'dog',
+        serviceId: maltipoo.id,
+        clientName: 'Клієнт Мальтіпу',
+        clientPhone: '+380971119904',
+      },
+    });
+    assert.equal(maltipooNoOne.status, 409, 'Restricted groomer Viktoria must never be assigned by "any"');
+
+    // 5. Trimming enforcement (handles_trimming = 1 ONLY)
+    const jackWire = boot.json.services.find((s) => s.category === 'dog_wire' && s.breed_name.includes('Джек'));
+    assert.ok(jackWire, 'Expected dog_wire service');
+
+    // Tuesday at Salon 1: Kateryna (handles_trimming=1), Alina (0), Viktoria (0).
+    // Tuesday at Salon 2: Marina (0), Sofia (0), Daryna (0) -> Salon 2 has 0 trimming groomers!
+    const trimS1 = await req(
+      `/api/availability/slots?salonId=1&date=${tuesday}&durationMin=150&petType=dog&serviceId=${jackWire.id}&serviceMode=trimming`
+    );
+    assert.equal(trimS1.status, 200);
+    assert.ok(trimS1.json.workingGroomers.length >= 1);
+    for (const wg of trimS1.json.workingGroomers) {
+      const fullG = boot.json.groomers.find((x) => x.id === wg.id);
+      assert.equal(fullG.handles_trimming, 1, `Trimming slots must include only handles_trimming=1, got ${wg.name}`);
+    }
+
+    const trimS2Days = await req(
+      `/api/availability/days?salonId=2&durationMin=150&petType=dog&serviceId=${jackWire.id}&serviceMode=trimming&days=7`
+    );
+    assert.equal(trimS2Days.status, 200);
+    for (const daySummary of trimS2Days.json.days) {
+      if (daySummary.dayOfWeek !== 6) {
+        // Kateryna (the sole trimming groomer in seed data) works Salon 2 only on Saturdays
+        assert.equal(daySummary.freeSlots, 0, `Salon 2 day ${daySummary.date} without trimming groomer should have 0 slots`);
+        assert.equal(daySummary.isClosed, true);
+      }
+    }
+
+    // Booking trimming with non-trimming groomer (Alina) returns 400
+    const rejectTrimAlina = await req('/api/bookings', {
+      method: 'POST',
+      body: {
+        salonId: 1,
+        groomerId: alina.id,
+        date: tuesday,
+        startTime: '12:30',
+        petType: 'dog',
+        serviceId: jackWire.id,
+        serviceMode: 'trimming',
+        clientName: 'Клієнт Тримінг Помилка',
+        clientPhone: '+380971119905',
+      },
+    });
+    assert.equal(rejectTrimAlina.status, 400);
+
+    // Booking trimming with "any" picks trimming groomer Kateryna even when Alina (top) is free
+    const trimAny = await req('/api/bookings', {
+      method: 'POST',
+      body: {
+        salonId: 1,
+        groomerId: 'any',
+        date: tuesday,
+        startTime: '12:30',
+        petType: 'dog',
+        serviceId: jackWire.id,
+        serviceMode: 'trimming',
+        clientName: 'Клієнт Тримінг ОК',
+        clientPhone: '+380971119906',
+      },
+    });
+    assert.equal(trimAny.status, 201);
+    assert.equal(trimAny.json.booking.groomer_id, kateryna.id);
+
+    // Non-trimming mode ("complex" = Стрижка) on the same dog_wire service still allows Alina!
+    const wireHaircutAlina = await req('/api/bookings', {
+      method: 'POST',
+      body: {
+        salonId: 1,
+        groomerId: alina.id,
+        date: tuesday,
+        startTime: '12:30',
+        petType: 'dog',
+        serviceId: jackWire.id,
+        serviceMode: 'complex',
+        clientName: 'Клієнт Стрижка Жорстк.',
+        clientPhone: '+380971119907',
+      },
+    });
+    assert.equal(wireHaircutAlina.status, 201);
+
+    // 6. Admin PATCH toggles handles_complex_breeds cleanly
+    const patchRes = await req(`/api/admin/groomers/${viktoria.id}`, {
+      method: 'PATCH',
+      cookie: aCookie,
+      body: { handles_complex_breeds: true },
+    });
+    assert.equal(patchRes.status, 200);
+    assert.equal(patchRes.json.groomer.handles_complex_breeds, 1);
+
+    const slotsAfterEnable = await req(
+      `/api/availability/slots?salonId=1&date=${tuesday}&durationMin=120&petType=dog&serviceId=${maltipoo.id}`
+    );
+    assert.ok(slotsAfterEnable.json.workingGroomers.some((g) => g.id === viktoria.id));
+
+    // Revert toggle back to 0
+    await req(`/api/admin/groomers/${viktoria.id}`, {
+      method: 'PATCH',
+      cookie: aCookie,
+      body: { handles_complex_breeds: false },
+    });
+  });
 });
