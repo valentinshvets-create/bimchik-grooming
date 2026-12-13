@@ -2632,9 +2632,9 @@
                 <input type="checkbox" class="ge-trimming" ${g.handles_trimming ? 'checked' : ''} />
                 <span>Тримінг</span>
               </label>
-              <label class="toggle-label" title="Дозволити онлайн-запис на породи: Мальтіпу, Пудель, Той Пудель, Ши-тцу, Бішон Фрізе, Мальтезе">
+              <label class="toggle-label" title="Дозволити повний комплекс для порід: Мальтіпу, Пудель, Той Пудель, Ши-тцу, Бішон Фрізе, Мальтезе (гігієна доступна завжди)">
                 <input type="checkbox" class="ge-complex-breeds" ${g.handles_complex_breeds !== 0 ? 'checked' : ''} />
-                <span>Мальтіпу, пудель, ши-тцу, бішон, мальтезе</span>
+                <span>Мальтіпу, пудель, ши-тцу, бішон, мальтезе (комплекс)</span>
               </label>
               <div class="groomer-color-row" style="margin-left:auto;">
                 <span style="font-size:0.78rem; font-weight:700; color:var(--ink-500);">Колір у календарі:</span>
@@ -2706,8 +2706,8 @@
             <label class="toggle-label"><input type="checkbox" id="ng-cats" /> <span>Працює з котами</span></label>
             <label class="toggle-label"><input type="checkbox" id="ng-large" checked /> <span>Працює з великими собаками</span></label>
             <label class="toggle-label"><input type="checkbox" id="ng-trimming" /> <span>Тримінг</span></label>
-            <label class="toggle-label" title="Дозволити онлайн-запис на породи: Мальтіпу, Пудель, Той Пудель, Ши-тцу, Бішон Фрізе, Мальтезе">
-              <input type="checkbox" id="ng-complex-breeds" checked /> <span>Мальтіпу, пудель, ши-тцу, бішон, мальтезе</span>
+            <label class="toggle-label" title="Дозволити повний комплекс для порід: Мальтіпу, Пудель, Той Пудель, Ши-тцу, Бішон Фрізе, Мальтезе (гігієна доступна завжди)">
+              <input type="checkbox" id="ng-complex-breeds" checked /> <span>Мальтіпу, пудель, ши-тцу, бішон, мальтезе (комплекс)</span>
             </label>
             <div class="groomer-color-row" style="margin-left:auto;">
               <span style="font-size:0.78rem; font-weight:700; color:var(--ink-500);">Колір:</span>

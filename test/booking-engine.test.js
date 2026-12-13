@@ -1729,18 +1729,27 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
     const restrictedBreedQueries = ['Мальтіпу', 'Пудель', 'Той Пудель', 'Ши-тцу', 'Бішон Фрізе', 'Мальтезе'];
     const tuesday = addDays(nextWeekday(2), 21); // clear Tuesday at Salon 1 (Viktoria, Kateryna, Alina work; Marina works Salon 2)
 
-    // 3. All 6 restricted breeds exclude Viktoria in availability AND reject direct booking (400) for both complex and hygiene
+    // 3. All 6 restricted breeds exclude Viktoria for FULL complex (400), while HYGIENE remains available!
     for (const breedLabel of restrictedBreedQueries) {
       const svc = boot.json.services.find((s) => s.breed_name.includes(breedLabel));
       assert.ok(svc, `Service should exist for ${breedLabel}`);
 
-      const slotsRes = await req(
-        `/api/availability/slots?salonId=1&date=${tuesday}&durationMin=120&petType=dog&serviceId=${svc.id}`
+      const slotsComplexRes = await req(
+        `/api/availability/slots?salonId=1&date=${tuesday}&durationMin=120&petType=dog&serviceId=${svc.id}&serviceMode=complex`
       );
-      assert.equal(slotsRes.status, 200);
+      assert.equal(slotsComplexRes.status, 200);
       assert.ok(
-        !slotsRes.json.workingGroomers.some((g) => g.id === viktoria.id),
-        `Viktoria must not be listed for ${breedLabel}`
+        !slotsComplexRes.json.workingGroomers.some((g) => g.id === viktoria.id),
+        `Viktoria must not be listed for ${breedLabel} full complex`
+      );
+
+      const slotsHygieneRes = await req(
+        `/api/availability/slots?salonId=1&date=${tuesday}&durationMin=90&petType=dog&serviceId=${svc.id}&serviceMode=hygiene`
+      );
+      assert.equal(slotsHygieneRes.status, 200);
+      assert.ok(
+        slotsHygieneRes.json.workingGroomers.some((g) => g.id === viktoria.id),
+        `Viktoria MUST remain listed for ${breedLabel} hygiene`
       );
 
       const rejectComplex = await req('/api/bookings', {
@@ -1757,28 +1766,29 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
           clientPhone: '+380971119900',
         },
       });
-      assert.equal(rejectComplex.status, 400, `Direct booking to Viktoria for ${breedLabel} must return 400`);
-
-      if (svc.price_hygiene) {
-        const rejectHyg = await req('/api/bookings', {
-          method: 'POST',
-          body: {
-            salonId: 1,
-            groomerId: viktoria.id,
-            date: tuesday,
-            startTime: '12:30',
-            petType: 'dog',
-            serviceId: svc.id,
-            serviceMode: 'hygiene',
-            clientName: 'Тест Гігієна',
-            clientPhone: '+380971119901',
-          },
-        });
-        assert.equal(rejectHyg.status, 400, `Hygiene booking to Viktoria for ${breedLabel} must return 400`);
-      }
+      assert.equal(rejectComplex.status, 400, `Direct full-complex booking to Viktoria for ${breedLabel} must return 400`);
     }
 
-    // Manual custom_slot for Viktoria also cannot be booked for Бішон Фрізе
+    // Hygiene booking on a restricted breed (Мальтіпу) IS allowed with Viktoria!
+    const maltipoo = boot.json.services.find((s) => s.breed_name === 'Мальтіпу');
+    const hygieneVikRes = await req('/api/bookings', {
+      method: 'POST',
+      body: {
+        salonId: 1,
+        groomerId: viktoria.id,
+        date: tuesday,
+        startTime: '12:30',
+        petType: 'dog',
+        serviceId: maltipoo.id,
+        serviceMode: 'hygiene',
+        clientName: 'Тест Гігієна ОК',
+        clientPhone: '+380971119901',
+      },
+    });
+    assert.equal(hygieneVikRes.status, 201, 'Hygiene booking to Viktoria for Мальтіпу must succeed (201)');
+    assert.equal(hygieneVikRes.json.booking.groomer_id, viktoria.id);
+
+    // Manual custom_slot for Viktoria cannot be booked for Бішон Фрізе full complex, but CAN be booked for hygiene
     const bichon = boot.json.services.find((s) => s.breed_name === 'Бішон Фрізе');
     const customVik = await req('/api/admin/custom-slots', {
       method: 'POST',
@@ -1786,16 +1796,22 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
       body: { salonId: 1, groomerId: viktoria.id, date: tuesday, startTime: '18:00', durationMin: 150 },
     });
     assert.equal(customVik.status, 201);
-    const bichonSlots = await req(
-      `/api/availability/slots?salonId=1&date=${tuesday}&durationMin=120&petType=dog&serviceId=${bichon.id}`
+    const bichonComplexSlots = await req(
+      `/api/availability/slots?salonId=1&date=${tuesday}&durationMin=120&petType=dog&serviceId=${bichon.id}&serviceMode=complex`
     );
     assert.ok(
-      !bichonSlots.json.slots.some((s) => s.time === '18:00' && s.available),
-      'Viktoria custom slot must not open Бішон Фрізе'
+      !bichonComplexSlots.json.slots.some((s) => s.time === '18:00' && s.available),
+      'Viktoria custom slot must not open Бішон Фрізе full complex'
+    );
+    const bichonHygSlots = await req(
+      `/api/availability/slots?salonId=1&date=${tuesday}&durationMin=90&petType=dog&serviceId=${bichon.id}&serviceMode=hygiene`
+    );
+    assert.ok(
+      bichonHygSlots.json.slots.some((s) => s.time === '18:00' && s.available),
+      'Viktoria custom slot MUST open Бішон Фрізе hygiene'
     );
 
     // 4. "Any groomer" booking for Мальтіпу never assigns Viktoria even when Alina and Kateryna are occupied
-    const maltipoo = boot.json.services.find((s) => s.breed_name === 'Мальтіпу');
     const york = boot.json.services.find((s) => s.breed_name === 'Йорк' && s.weight_label === 'до 4 кг');
 
     // Йорк still allows Viktoria directly!

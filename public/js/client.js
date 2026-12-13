@@ -163,7 +163,13 @@
     if (salonId && !groomer.workingSalonIds.includes(salonId)) return false;
     if (petType === 'cat' && !groomer.handles_cats) return false;
     if (isTrimmingSelection(service, serviceMode) && !groomer.handles_trimming) return false;
-    if (petType !== 'cat' && isComplexBreedService(service) && Number(groomer.handles_complex_breeds ?? 1) === 0) {
+    const normalizedMode = String(serviceMode || 'complex').trim().toLowerCase();
+    if (
+      petType !== 'cat' &&
+      normalizedMode !== 'hygiene' &&
+      isComplexBreedService(service) &&
+      Number(groomer.handles_complex_breeds ?? 1) === 0
+    ) {
       return false;
     }
     if (service?.category === 'dog_complex' && service.price_top === 0) {
@@ -200,7 +206,9 @@
     if (!svc) return { totalPrice: 0, display: 'Оберіть послугу', durationMin: 120 };
     if (state.booking.groomerId && state.booking.groomerId !== 'any') {
       const g = state.groomers.find((x) => x.id === state.booking.groomerId);
-      return calcQuoteForTier(svc, getEffectiveTierForService(g, svc));
+      if (g && isGroomerEligibleForSelection(g, { salonId: state.booking.salonId })) {
+        return calcQuoteForTier(svc, getEffectiveTierForService(g, svc));
+      }
     }
     const eligible = getEligibleGroomersForSelection(state.booking.salonId);
     if (eligible.length > 0) {
@@ -1014,7 +1022,7 @@
     body.innerHTML = `
       <div style="font-size:0.86rem; color: var(--ink-500);">
         Салон: <strong style="color:var(--ink-900);">${escapeHtml(salon?.short_name || '')}</strong> ·
-        Послуга: <strong style="color:var(--ink-900);">${escapeHtml(svcSummary)}${isTrimmingSelection(svc, b.serviceMode) ? ' · Тримінг' : ''}</strong>
+        Послуга: <strong style="color:var(--ink-900);">${escapeHtml(svcSummary)}${isTrimmingSelection(svc, b.serviceMode) ? ' · Тримінг' : b.serviceMode === 'hygiene' ? ' · Гігієна' : ''}</strong>
       </div>
 
       ${contentHtml}

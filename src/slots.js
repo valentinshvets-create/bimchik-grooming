@@ -308,14 +308,16 @@ function checkGroomerEligibility(
       reason: 'Цей майстер не виконує ручний тримінг. Оберіть майстра з позначкою «Тримінг».',
     };
   }
+  const normalizedMode = String(serviceMode || 'complex').trim().toLowerCase();
   if (
     petType !== 'cat' &&
+    normalizedMode !== 'hygiene' &&
     isComplexBreedService(service, breedName) &&
     Number(groomer.handles_complex_breeds ?? 1) === 0
   ) {
     return {
       ok: false,
-      reason: 'Цей майстер не приймає запис для обраної породи. Оберіть іншого доступного майстра.',
+      reason: 'Цей майстер не виконує повний комплекс для обраної породи (доступна гігієна або оберіть іншого майстра).',
     };
   }
   if (service && service.category === 'dog_complex' && service.price_top === 0) {
