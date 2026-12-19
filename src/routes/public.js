@@ -21,12 +21,48 @@ const {
   autoCompleteExpiredBookings,
 } = require('../slots');
 const { notifyNewBooking, notifyBookingCancelled } = require('../telegram');
+const { signBookingToken, verifyBookingToken } = require('../auth');
+const { createRateLimiter } = require('../rate-limit');
+
+const UA_PHONE_RE = /^\+380[3-9]\d{8}$/;
+const MAX_BOOKING_HORIZON_DAYS = 90;
+const MAX_ACTIVE_BOOKINGS_PER_PHONE = 4;
 
 function normalizePhone(raw) {
   const digits = String(raw || '').replace(/\D/g, '');
   if (digits.length === 10 && digits.startsWith('0')) return `+38${digits}`;
+  if (digits.length === 11 && digits.startsWith('80')) return `+3${digits}`;
   if (digits.length === 12 && digits.startsWith('380')) return `+${digits}`;
-  return String(raw || '').trim();
+  return '';
+}
+
+function isValidUaPhone(normalized) {
+  return UA_PHONE_RE.test(String(normalized || ''));
+}
+
+function phonesMatch(rawA, rawB) {
+  const a = normalizePhone(rawA);
+  const b = normalizePhone(rawB);
+  if (a && b) return a === b;
+  const dA = String(rawA || '').replace(/\D/g, '');
+  const dB = String(rawB || '').replace(/\D/g, '');
+  return dA.length >= 10 && dA === dB;
+}
+
+function isStaffUser(req) {
+  return Boolean(req.user && ['admin', 'groomer'].includes(req.user.role));
+}
+
+function serializePublicBooking(row, addonsOverride = null) {
+  const addons = addonsOverride ?? JSON.parse(row.addons_json || '[]');
+  const { groomer_notes, ...safeRow } = row;
+  return {
+    ...safeRow,
+    start_time: minutesToTime(row.start_min),
+    end_time: minutesToTime(row.end_min),
+    addons,
+    manage_token: signBookingToken(row.booking_code, row.client_phone),
+  };
 }
 
 function generateBookingCode(db) {
@@ -41,6 +77,41 @@ function generateBookingCode(db) {
 
 function createPublicRouter(db) {
   const router = express.Router();
+
+  const bookingBurstLimiter = createRateLimiter({
+    name: 'booking-burst',
+    windowMs: 60 * 1000,
+    max: 2,
+    message: 'Занадто часті спроби запису. Зачекайте хвилину та спробуйте ще раз.',
+  });
+
+  const bookingWindowLimiter = createRateLimiter({
+    name: 'booking-window',
+    windowMs: 30 * 60 * 1000,
+    max: 5,
+    message: 'Досягнуто ліміт онлайн-записів. Якщо потрібно записати кількох улюбленців — зателефонуйте нам.',
+  });
+
+  const lookupLimiter = createRateLimiter({
+    name: 'booking-lookup',
+    windowMs: 10 * 60 * 1000,
+    max: 15,
+    message: 'Забагато запитів пошуку. Зачекайте кілька хвилин.',
+  });
+
+  const cancelLimiter = createRateLimiter({
+    name: 'booking-cancel',
+    windowMs: 15 * 60 * 1000,
+    max: 8,
+    message: 'Забагато спроб скасування. Зачекайте кілька хвилин або зателефонуйте нам.',
+  });
+
+  const icsLimiter = createRateLimiter({
+    name: 'booking-ics',
+    windowMs: 10 * 60 * 1000,
+    max: 20,
+    message: 'Забагато запитів. Спробуйте трохи пізніше.',
+  });
 
   router.get('/bootstrap', (req, res) => {
     const kyivNow = getKyivNow();
@@ -184,8 +255,12 @@ function createPublicRouter(db) {
     res.json(data);
   });
 
-  router.post('/bookings', (req, res) => {
+  router.post('/bookings', bookingBurstLimiter, bookingWindowLimiter, (req, res) => {
     const body = req.body || {};
+    if (String(body.website || body.company || body.hp_field || '').trim()) {
+      return res.status(400).json({ error: 'Некоректний запит' });
+    }
+
     const salonId = Number(body.salonId);
     const dateStr = String(body.date || '');
     const startMin = typeof body.startMin === 'number' ? body.startMin : timeToMinutes(body.startTime);
@@ -214,8 +289,10 @@ function createPublicRouter(db) {
     if (!clientName || clientName.length < 2) {
       return res.status(400).json({ error: "Введіть ваше ім'я" });
     }
-    if (clientPhone.replace(/\D/g, '').length < 10) {
-      return res.status(400).json({ error: 'Введіть коректний номер телефону' });
+    if (!isValidUaPhone(clientPhone)) {
+      return res.status(400).json({
+        error: 'Введіть коректний український номер телефону (наприклад, +380 97 123 45 67)',
+      });
     }
 
     const service = serviceId
@@ -249,9 +326,30 @@ function createPublicRouter(db) {
     if (dateStr < kyivNow.date || (dateStr === kyivNow.date && startMin < kyivNow.minutes + 15)) {
       return res.status(400).json({ error: 'Цей час уже минув. Оберіть інший вільний слот.' });
     }
+    if (dateStr > addDays(kyivNow.date, MAX_BOOKING_HORIZON_DAYS)) {
+      return res.status(400).json({
+        error: `Онлайн-запис доступний не більше ніж на ${MAX_BOOKING_HORIZON_DAYS} днів наперед.`,
+      });
+    }
 
     db.exec('BEGIN IMMEDIATE');
     try {
+      const activeForPhone = db
+        .prepare(
+          `SELECT COUNT(*) AS cnt
+           FROM bookings
+           WHERE client_phone = ?
+             AND date >= ?
+             AND status IN ('pending', 'confirmed')`
+        )
+        .get(clientPhone, kyivNow.date);
+      if (Number(activeForPhone?.cnt || 0) >= MAX_ACTIVE_BOOKINGS_PER_PHONE) {
+        db.exec('ROLLBACK');
+        return res.status(429).json({
+          error: `У вас уже є ${MAX_ACTIVE_BOOKINGS_PER_PHONE} активні майбутні записи. Для додаткових записів, будь ласка, зателефонуйте нам.`,
+        });
+      }
+
       const isFixedStart = FIXED_SLOT_STARTS.includes(startMin);
       const eligible = isFixedStart
         ? getEligibleGroomers(db, {
@@ -438,14 +536,14 @@ function createPublicRouter(db) {
         .get(result.lastInsertRowid);
 
       db.exec('COMMIT');
-      const bookingPayload = {
+      const telegramPayload = {
         ...created,
         start_time: minutesToTime(created.start_min),
         end_time: minutesToTime(created.end_min),
         addons: addonsPayload,
       };
-      notifyNewBooking(db, bookingPayload).catch(() => {});
-      res.status(201).json({ booking: bookingPayload });
+      notifyNewBooking(db, telegramPayload).catch(() => {});
+      res.status(201).json({ booking: serializePublicBooking(created, addonsPayload) });
     } catch (err) {
       db.exec('ROLLBACK');
       console.error('Create booking error:', err);
@@ -453,19 +551,49 @@ function createPublicRouter(db) {
     }
   });
 
-  router.get('/bookings/lookup', (req, res) => {
+  router.get('/bookings/lookup', lookupLimiter, (req, res) => {
     autoCompleteExpiredBookings(db);
-    const raw = String(req.query.q || '').trim();
-    if (!raw || raw.length < 4) {
-      return res.status(400).json({ error: 'Введіть номер телефону або код запису (наприклад BM-2601)' });
+    const staff = isStaffUser(req);
+    const rawQ = String(req.query.q || '').trim();
+    const rawPhone = String(req.query.phone || '').trim();
+    const rawCode = String(req.query.code || '').trim();
+    const rawToken = String(req.query.token || '').trim();
+
+    let codeQuery = rawCode ? rawCode.toUpperCase() : '';
+    let phoneQuery = rawPhone;
+
+    if (rawQ) {
+      if (rawQ.toUpperCase().startsWith('BM-')) {
+        if (!codeQuery) codeQuery = rawQ.toUpperCase();
+      } else if (!phoneQuery) {
+        phoneQuery = rawQ;
+      }
     }
 
-    const digits = raw.replace(/\D/g, '');
-    const upper = raw.toUpperCase();
+    if (!codeQuery && !phoneQuery) {
+      return res.status(400).json({
+        error: 'Введіть номер телефону (наприклад, +380 97 123 45 67)',
+      });
+    }
+
     let rows = [];
 
-    if (upper.startsWith('BM-')) {
-      rows = db
+    if (codeQuery) {
+      if (!/^BM-[A-Z0-9]{3,12}$/.test(codeQuery)) {
+        return res.status(400).json({ error: 'Невірний формат коду бронювання (наприклад, BM-2601)' });
+      }
+      if (!staff && !phoneQuery && !rawToken) {
+        return res.status(400).json({
+          error: 'Для пошуку за кодом бронювання вкажіть також номер телефону, на який оформлено запис.',
+        });
+      }
+      if (phoneQuery && !staff && !isValidUaPhone(normalizePhone(phoneQuery))) {
+        return res.status(400).json({
+          error: 'Введіть коректний український номер телефону (наприклад, +380 97 123 45 67)',
+        });
+      }
+
+      const found = db
         .prepare(
           `SELECT b.*, s.short_name AS salon_short_name, s.address AS salon_address, s.phone AS salon_phone,
                   g.name AS groomer_name, g.tier AS groomer_tier
@@ -475,36 +603,58 @@ function createPublicRouter(db) {
            WHERE upper(b.booking_code) = ?
            ORDER BY b.date DESC, b.start_min DESC`
         )
-        .all(upper);
-    } else if (digits.length >= 7) {
-      const tail = digits.slice(-9);
-      rows = db
+        .all(codeQuery);
+
+      rows = found.filter(
+        (r) =>
+          staff ||
+          (rawToken && verifyBookingToken(rawToken, r.booking_code, r.client_phone)) ||
+          (phoneQuery && phonesMatch(r.client_phone, phoneQuery))
+      );
+    } else {
+      const normPhone = normalizePhone(phoneQuery);
+      if (!isValidUaPhone(normPhone)) {
+        return res.status(400).json({
+          error: 'Введіть повний український номер телефону (наприклад, +380 97 123 45 67)',
+        });
+      }
+      const digits12 = normPhone.slice(1); // 380XXXXXXXXX
+      const digits10 = normPhone.slice(3); // 0XXXXXXXXX
+      const digits11 = `8${digits10}`; // 80XXXXXXXXX
+      const found = db
         .prepare(
           `SELECT b.*, s.short_name AS salon_short_name, s.address AS salon_address, s.phone AS salon_phone,
                   g.name AS groomer_name, g.tier AS groomer_tier
            FROM bookings b
            JOIN salons s ON s.id = b.salon_id
            JOIN groomers g ON g.id = b.groomer_id
-           WHERE replace(replace(replace(replace(b.client_phone, '+', ''), ' ', ''), '-', ''), '(', '') LIKE ?
+           WHERE replace(replace(replace(replace(replace(b.client_phone, '+', ''), ' ', ''), '-', ''), '(', ''), ')', '') IN (?, ?, ?)
            ORDER BY b.date DESC, b.start_min DESC
            LIMIT 20`
         )
-        .all(`%${tail}`);
+        .all(digits12, digits10, digits11);
+
+      rows = found.filter((r) => phonesMatch(r.client_phone, normPhone));
     }
 
     res.json({
-      bookings: rows.map((r) => ({
-        ...r,
-        start_time: minutesToTime(r.start_min),
-        end_time: minutesToTime(r.end_min),
-        addons: JSON.parse(r.addons_json || '[]'),
-      })),
+      bookings: rows.map((r) => serializePublicBooking(r)),
     });
   });
 
-  router.post('/bookings/:code/cancel', (req, res) => {
+  router.post('/bookings/:code/cancel', cancelLimiter, (req, res) => {
     autoCompleteExpiredBookings(db);
-    const code = String(req.params.code || '').toUpperCase();
+    const staff = isStaffUser(req);
+    const code = String(req.params.code || '').trim().toUpperCase();
+    const phone = String(req.body?.phone || '').trim();
+    const token = String(req.body?.token || '').trim();
+
+    if (!staff && !phone && !token) {
+      return res.status(403).json({
+        error: 'Для скасування запису підтвердіть номер телефону, на який його оформлено.',
+      });
+    }
+
     const booking = db
       .prepare(
         `SELECT b.*, s.short_name AS salon_short_name, g.name AS groomer_name
@@ -514,7 +664,23 @@ function createPublicRouter(db) {
          WHERE upper(b.booking_code) = ?`
       )
       .get(code);
-    if (!booking) return res.status(404).json({ error: 'Запис не знайдено' });
+
+    if (!booking) {
+      return staff
+        ? res.status(404).json({ error: 'Запис не знайдено' })
+        : res.status(403).json({ error: 'Не вдалося підтвердити запис. Перевірте код та номер телефону.' });
+    }
+
+    const authorized =
+      staff ||
+      (token && verifyBookingToken(token, booking.booking_code, booking.client_phone)) ||
+      (phone && phonesMatch(phone, booking.client_phone));
+    if (!authorized) {
+      return res.status(403).json({
+        error: 'Не вдалося підтвердити запис. Перевірте код та номер телефону.',
+      });
+    }
+
     if (['completed', 'cancelled', 'no_show'].includes(booking.status)) {
       return res.status(400).json({ error: 'Цей запис уже не можна скасувати' });
     }
@@ -526,8 +692,16 @@ function createPublicRouter(db) {
     res.json({ ok: true, booking_code: booking.booking_code });
   });
 
-  router.get('/bookings/:code/calendar.ics', (req, res) => {
-    const code = String(req.params.code || '').toUpperCase();
+  router.get('/bookings/:code/calendar.ics', icsLimiter, (req, res) => {
+    const staff = isStaffUser(req);
+    const code = String(req.params.code || '').trim().toUpperCase();
+    const token = String(req.query.token || '').trim();
+    const phone = String(req.query.phone || '').trim();
+
+    if (!staff && !token && !phone) {
+      return res.status(403).send('Forbidden');
+    }
+
     const b = db
       .prepare(
         `SELECT b.*, s.name AS salon_name, s.address AS salon_address, s.phone AS salon_phone,
@@ -538,7 +712,15 @@ function createPublicRouter(db) {
          WHERE upper(b.booking_code) = ?`
       )
       .get(code);
-    if (!b) return res.status(404).send('Not found');
+    if (!b) return staff ? res.status(404).send('Not found') : res.status(403).send('Forbidden');
+
+    const authorized =
+      staff ||
+      (token && verifyBookingToken(token, b.booking_code, b.client_phone)) ||
+      (phone && phonesMatch(phone, b.client_phone));
+    if (!authorized) {
+      return res.status(403).send('Forbidden');
+    }
 
     const dt = b.date.replace(/-/g, '');
     const fmtTime = (mins) =>
@@ -567,4 +749,4 @@ function createPublicRouter(db) {
   return router;
 }
 
-module.exports = { createPublicRouter };
+module.exports = { createPublicRouter, normalizePhone, isValidUaPhone };

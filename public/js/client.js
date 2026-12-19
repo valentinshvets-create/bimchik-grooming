@@ -1244,6 +1244,7 @@
         <label for="bk-notes">Коментар для грумера</label>
         <textarea id="bk-notes" class="textarea" placeholder="Побажання до стрижки, особливості характеру, алергії...">${escapeHtml(b.clientNotes)}</textarea>
       </div>
+      <input type="text" id="bk-website" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;" />
     `;
 
     document.getElementById('bk-client-name').addEventListener('input', (e) => (b.clientName = e.target.value));
@@ -1251,6 +1252,23 @@
     document.getElementById('bk-client-ig').addEventListener('input', (e) => (b.clientInstagram = e.target.value));
     document.getElementById('bk-pet-name').addEventListener('input', (e) => (b.petName = e.target.value));
     document.getElementById('bk-notes').addEventListener('input', (e) => (b.clientNotes = e.target.value));
+  }
+
+  function normalizeUaPhone(raw) {
+    const digits = String(raw || '').replace(/\D/g, '');
+    if (digits.length === 10 && digits.startsWith('0')) return `+38${digits}`;
+    if (digits.length === 11 && digits.startsWith('80')) return `+3${digits}`;
+    if (digits.length === 12 && digits.startsWith('380')) return `+${digits}`;
+    return '';
+  }
+
+  function isValidUaPhone(raw) {
+    return /^\+380[3-9]\d{8}$/.test(normalizeUaPhone(raw));
+  }
+
+  function bookingCalendarUrl(bk) {
+    const qs = bk.manage_token ? `?token=${encodeURIComponent(bk.manage_token)}` : '';
+    return `/api/bookings/${encodeURIComponent(bk.booking_code)}/calendar.ics${qs}`;
   }
 
   function renderBookingSuccess(body, bk) {
@@ -1279,7 +1297,7 @@
         </div>
 
         <div style="display:flex; flex-wrap:wrap; gap:8px; justify-content:center; width:100%; margin-top:6px;">
-          <a href="/api/bookings/${encodeURIComponent(bk.booking_code)}/calendar.ics" class="btn btn-soft btn-sm">
+          <a href="${bookingCalendarUrl(bk)}" class="btn btn-soft btn-sm">
             📅 Додати в календар
           </a>
           <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(bk.salon_address)}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">
@@ -1329,8 +1347,9 @@
       toast("Введіть ваше ім'я", 'error');
       return;
     }
-    if (b.clientPhone.replace(/\D/g, '').length < 10) {
-      toast('Введіть коректний номер телефону', 'error');
+    const normalizedPhone = normalizeUaPhone(b.clientPhone);
+    if (!isValidUaPhone(normalizedPhone)) {
+      toast('Введіть коректний український номер телефону (наприклад, +380 97 123 45 67)', 'error');
       return;
     }
 
@@ -1339,6 +1358,7 @@
 
     try {
       const svc = getSelectedService();
+      const websiteHp = document.getElementById('bk-website')?.value || '';
       const res = await api('/api/bookings', {
         method: 'POST',
         body: {
@@ -1356,14 +1376,15 @@
           isKitten: b.isKitten,
           hasMats: b.hasMats,
           clientName: b.clientName,
-          clientPhone: b.clientPhone,
+          clientPhone: normalizedPhone,
           clientInstagram: b.clientInstagram,
           clientNotes: b.clientNotes,
+          website: websiteHp,
         },
       });
       b.createdBooking = res.booking;
       try {
-        localStorage.setItem('bimchik_last_phone', b.clientPhone);
+        localStorage.setItem('bimchik_last_phone', normalizedPhone);
       } catch {}
       toast('Запис успішно створено!', 'success');
       renderBookingStep();
@@ -1383,7 +1404,7 @@
   function openLookup() {
     document.getElementById('lookup-sheet').classList.add('open');
     document.body.style.overflow = 'hidden';
-    const inp = document.getElementById('lookup-input');
+    const inp = document.getElementById('lookup-phone');
     try {
       const saved = localStorage.getItem('bimchik_last_phone');
       if (saved && !inp.value) inp.value = saved;
@@ -1395,11 +1416,24 @@
     document.body.style.overflow = '';
   }
 
-  async function runLookup(query) {
+  async function runLookup(phoneRaw, codeRaw = '') {
     const box = document.getElementById('lookup-results');
+    const normalizedPhone = normalizeUaPhone(phoneRaw);
+    if (!isValidUaPhone(normalizedPhone)) {
+      box.innerHTML =
+        '<p style="color:var(--rose-600);font-size:0.86rem;">Введіть повний український номер телефону (наприклад, +380 97 123 45 67).</p>';
+      return;
+    }
+    try {
+      localStorage.setItem('bimchik_last_phone', normalizedPhone);
+    } catch {}
+
     box.innerHTML = '<p style="font-size:0.86rem;color:var(--ink-500);">Шукаємо записи...</p>';
     try {
-      const res = await api(`/api/bookings/lookup?q=${encodeURIComponent(query)}`);
+      const qs = new URLSearchParams({ phone: normalizedPhone });
+      const trimmedCode = String(codeRaw || '').trim().toUpperCase();
+      if (trimmedCode) qs.set('code', trimmedCode);
+      const res = await api(`/api/bookings/lookup?${qs.toString()}`);
       if (!res.bookings.length) {
         box.innerHTML = '<div class="empty-state"><h4>Записів не знайдено</h4><p>Перевірте номер телефону або код бронювання.</p></div>';
         return;
@@ -1417,10 +1451,10 @@
           <div style="font-size:0.8rem; color:var(--ink-500);">📍 ${escapeHtml(bk.salon_short_name)} · Майстер: ${escapeHtml(bk.groomer_name)} · ${escapeHtml(bk.price_display)}</div>
           ${igHtml ? `<div style="font-size:0.8rem;">${igHtml}</div>` : ''}
           <div style="display:flex; gap:8px; margin-top:4px; flex-wrap:wrap;">
-            <a href="/api/bookings/${encodeURIComponent(bk.booking_code)}/calendar.ics" class="btn btn-soft btn-xs">📅 У календар</a>
+            <a href="${bookingCalendarUrl(bk)}" class="btn btn-soft btn-xs">📅 У календар</a>
             ${
               ['pending', 'confirmed'].includes(bk.status)
-                ? `<button type="button" class="btn btn-danger btn-xs" data-cancel-code="${escapeHtml(bk.booking_code)}">Скасувати запис</button>`
+                ? `<button type="button" class="btn btn-danger btn-xs" data-cancel-code="${escapeHtml(bk.booking_code)}" data-cancel-token="${escapeHtml(bk.manage_token || '')}">Скасувати запис</button>`
                 : ''
             }
           </div>
@@ -1431,11 +1465,15 @@
       box.querySelectorAll('[data-cancel-code]').forEach((btn) => {
         btn.addEventListener('click', async () => {
           const code = btn.dataset.cancelCode;
+          const token = btn.dataset.cancelToken || '';
           if (!confirm(`Скасувати запис ${code}?`)) return;
           try {
-            await api(`/api/bookings/${encodeURIComponent(code)}/cancel`, { method: 'POST' });
+            await api(`/api/bookings/${encodeURIComponent(code)}/cancel`, {
+              method: 'POST',
+              body: { phone: normalizedPhone, token },
+            });
             toast('Запис скасовано', 'success');
-            runLookup(query);
+            runLookup(normalizedPhone, trimmedCode);
           } catch (err) {
             toast(err.message, 'error');
           }
@@ -1493,8 +1531,9 @@
     });
     document.getElementById('lookup-form').addEventListener('submit', (e) => {
       e.preventDefault();
-      const q = document.getElementById('lookup-input').value.trim();
-      if (q) runLookup(q);
+      const phone = document.getElementById('lookup-phone').value.trim();
+      const code = document.getElementById('lookup-code').value.trim();
+      if (phone) runLookup(phone, code);
     });
   }
 

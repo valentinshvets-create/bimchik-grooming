@@ -107,6 +107,24 @@ function requireRole(...roles) {
   };
 }
 
+function signBookingToken(bookingCode, clientPhone) {
+  const normalizedCode = String(bookingCode || '').trim().toUpperCase();
+  const normalizedDigits = String(clientPhone || '').replace(/\D/g, '');
+  if (!normalizedCode || !normalizedDigits) return '';
+  return crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(`booking:${normalizedCode}:${normalizedDigits}`)
+    .digest('hex')
+    .slice(0, 24);
+}
+
+function verifyBookingToken(token, bookingCode, clientPhone) {
+  const provided = String(token || '').trim().toLowerCase();
+  const expected = signBookingToken(bookingCode, clientPhone);
+  if (!provided || !expected || provided.length !== expected.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(provided, 'utf8'), Buffer.from(expected, 'utf8'));
+}
+
 module.exports = {
   hashPassword,
   verifyPassword,
@@ -114,4 +132,6 @@ module.exports = {
   clearSessionCookie,
   attachUser,
   requireRole,
+  signBookingToken,
+  verifyBookingToken,
 };

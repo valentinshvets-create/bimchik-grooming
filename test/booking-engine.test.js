@@ -95,6 +95,7 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
         DATA_DIR: tmpDir,
         SESSION_SECRET: 'test-secret-123',
         TELEGRAM_API_BASE: `http://127.0.0.1:${tgPort}`,
+        BIMCHIK_DISABLE_RATE_LIMIT: '1',
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -288,25 +289,38 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
     });
     assert.equal(conflictRes.status, 409);
 
-    // Lookup by code & phone
-    const byCode = await req(`/api/bookings/lookup?q=${bk.booking_code}`);
+    // Lookup by code alone (without phone/token) must be rejected (400)
+    const byCodeNoPhone = await req(`/api/bookings/lookup?q=${bk.booking_code}`);
+    assert.equal(byCodeNoPhone.status, 400);
+
+    // Lookup by code + phone & by phone alone
+    const byCode = await req(`/api/bookings/lookup?q=${bk.booking_code}&phone=0971234567`);
     assert.equal(byCode.status, 200);
     assert.equal(byCode.json.bookings.length, 1);
     assert.equal(byCode.json.bookings[0].booking_code, bk.booking_code);
+    assert.equal(byCode.json.bookings[0].groomer_notes, undefined, 'groomer_notes must never leak publicly');
+    assert.ok(byCode.json.bookings[0].manage_token, 'manage_token must be returned to verified owner');
 
     const byPhone = await req('/api/bookings/lookup?q=0971234567');
     assert.equal(byPhone.status, 200);
     assert.ok(byPhone.json.bookings.some((x) => x.booking_code === bk.booking_code));
 
-    // Calendar .ics export
-    const ics = await req(`/api/bookings/${bk.booking_code}/calendar.ics`);
+    // Calendar .ics export requires token or phone
+    const icsDenied = await req(`/api/bookings/${bk.booking_code}/calendar.ics`);
+    assert.equal(icsDenied.status, 403);
+    const ics = await req(`/api/bookings/${bk.booking_code}/calendar.ics?token=${encodeURIComponent(bk.manage_token)}`);
     assert.equal(ics.status, 200);
     assert.match(ics.text, /BEGIN:VCALENDAR/);
     assert.match(ics.text, /TZID=Europe\/Kyiv/);
     assert.match(ics.text, new RegExp(bk.booking_code));
 
-    // Cancel frees the slot
-    const cancelRes = await req(`/api/bookings/${bk.booking_code}/cancel`, { method: 'POST' });
+    // Cancel without phone/token must be rejected (403); with matching phone frees the slot
+    const cancelDenied = await req(`/api/bookings/${bk.booking_code}/cancel`, { method: 'POST' });
+    assert.equal(cancelDenied.status, 403);
+    const cancelRes = await req(`/api/bookings/${bk.booking_code}/cancel`, {
+      method: 'POST',
+      body: { phone: '0971234567' },
+    });
     assert.equal(cancelRes.status, 200);
     assert.equal(cancelRes.json.ok, true);
 
@@ -1216,7 +1230,9 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
     });
     assert.equal(unauthCb.status, 200);
     assert.ok(tgCalls.some((c) => c.method === 'answerCallbackQuery' && c.payload.show_alert === true));
-    const checkStillPending = await req(`/api/bookings/lookup?q=${bk.booking_code}`);
+    const checkStillPending = await req(
+      `/api/bookings/lookup?q=${bk.booking_code}&phone=${encodeURIComponent(bk.client_phone)}`
+    );
     assert.equal(checkStillPending.json.bookings[0].status, 'pending');
 
     // 8. Authorized chat confirms booking directly from Telegram inline button
@@ -1235,12 +1251,17 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
     assert.equal(authCb.status, 200);
     assert.ok(tgCalls.some((c) => c.method === 'answerCallbackQuery' && c.payload.text.includes('підтверджено')));
     assert.ok(tgCalls.some((c) => c.method === 'editMessageText' && c.payload.text.includes('Запис підтверджено')));
-    const checkConfirmed = await req(`/api/bookings/lookup?q=${bk.booking_code}`);
+    const checkConfirmed = await req(
+      `/api/bookings/lookup?q=${bk.booking_code}&phone=${encodeURIComponent(bk.client_phone)}`
+    );
     assert.equal(checkConfirmed.json.bookings[0].status, 'confirmed');
 
     // 9. Client cancellation triggers Telegram cancellation alert
     tgCalls = [];
-    const cancelRes = await req(`/api/bookings/${bk.booking_code}/cancel`, { method: 'POST' });
+    const cancelRes = await req(`/api/bookings/${bk.booking_code}/cancel`, {
+      method: 'POST',
+      body: { phone: bk.client_phone },
+    });
     assert.equal(cancelRes.status, 200);
     for (let i = 0; i < 20 && !tgCalls.some((c) => c.method === 'sendMessage'); i++) {
       await new Promise((r) => setTimeout(r, 40));
@@ -1962,5 +1983,202 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
       cookie: aCookie,
       body: { handles_complex_breeds: false },
     });
+  });
+
+  it('enforces anti-abuse security: strict UA phone, honeypot, horizon cap, ownership checks, per-phone limit, and live IP rate limiting', async () => {
+    const boot = await req('/api/bootstrap');
+    const york = boot.json.services.find((s) => s.breed_name === 'Йорк' && s.weight_label === 'до 4 кг');
+    const thu = addDays(nextWeekday(4), 21);
+
+    // 1. Strict UA phone validation rejects 13-digit CS-script numbers, invalid prefixes, and short numbers
+    for (const badPhone of ['+3809726778500', '+380001234567', '1234567890', '+48123456789', 'abc']) {
+      const badPhoneRes = await req('/api/bookings', {
+        method: 'POST',
+        body: {
+          salonId: 1,
+          groomerId: 'any',
+          date: thu,
+          startTime: '10:00',
+          petType: 'dog',
+          serviceId: york.id,
+          clientName: 'Тест Телефон',
+          clientPhone: badPhone,
+        },
+      });
+      assert.equal(badPhoneRes.status, 400, `Phone ${badPhone} must be rejected with 400`);
+    }
+
+    // 2. Honeypot rejection
+    const hpRes = await req('/api/bookings', {
+      method: 'POST',
+      body: {
+        salonId: 1,
+        groomerId: 'any',
+        date: thu,
+        startTime: '10:00',
+        petType: 'dog',
+        serviceId: york.id,
+        clientName: 'Бот',
+        clientPhone: '+380971231234',
+        website: 'https://spam.example',
+      },
+    });
+    assert.equal(hpRes.status, 400, 'Filled honeypot field must return 400');
+
+    // 3. Far-future booking date (> 90 days) must be rejected
+    const tooFarDate = addDays(boot.json.kyivNow.date, 120);
+    const farRes = await req('/api/bookings', {
+      method: 'POST',
+      body: {
+        salonId: 1,
+        groomerId: 'any',
+        date: tooFarDate,
+        startTime: '10:00',
+        petType: 'dog',
+        serviceId: york.id,
+        clientName: 'Далека Дата',
+        clientPhone: '+380971231234',
+      },
+    });
+    assert.equal(farRes.status, 400, 'Bookings > 90 days ahead must return 400');
+
+    // 4. Per-phone active upcoming booking cap (max 4 active bookings per phone)
+    const spamPhone = '+380975550099';
+    const createdCodes = [];
+    const capDays = [addDays(nextWeekday(1), 28), addDays(nextWeekday(2), 28)];
+    const capTimes = ['10:00', '12:30'];
+    for (const d of capDays) {
+      for (const t of capTimes) {
+        const okRes = await req('/api/bookings', {
+          method: 'POST',
+          body: {
+            salonId: 1,
+            groomerId: 'any',
+            date: d,
+            startTime: t,
+            petType: 'dog',
+            serviceId: york.id,
+            clientName: 'Багато Записів',
+            clientPhone: spamPhone,
+          },
+        });
+        assert.equal(okRes.status, 201, `Booking ${createdCodes.length + 1} for ${spamPhone} should succeed`);
+        createdCodes.push(okRes.json.booking);
+      }
+    }
+    const fifthRes = await req('/api/bookings', {
+      method: 'POST',
+      body: {
+        salonId: 1,
+        groomerId: 'any',
+        date: addDays(nextWeekday(3), 28),
+        startTime: '10:00',
+        petType: 'dog',
+        serviceId: york.id,
+        clientName: 'Пятий Запис',
+        clientPhone: spamPhone,
+      },
+    });
+    assert.equal(fifthRes.status, 429, '5th active upcoming booking for the same phone must be blocked with 429');
+
+    // 5. Ownership checks: wrong phone cannot lookup by code, cannot cancel, cannot fetch .ics
+    const sampleBk = createdCodes[0];
+    const wrongLookup = await req(`/api/bookings/lookup?code=${sampleBk.booking_code}&phone=+380970000001`);
+    assert.equal(wrongLookup.status, 200);
+    assert.equal(wrongLookup.json.bookings.length, 0, 'Wrong phone must not reveal booking details');
+
+    const wrongCancel = await req(`/api/bookings/${sampleBk.booking_code}/cancel`, {
+      method: 'POST',
+      body: { phone: '+380970000001' },
+    });
+    assert.equal(wrongCancel.status, 403, 'Wrong phone must be rejected with 403 on cancel');
+
+    const tokenCancel = await req(`/api/bookings/${sampleBk.booking_code}/cancel`, {
+      method: 'POST',
+      body: { token: sampleBk.manage_token },
+    });
+    assert.equal(tokenCancel.status, 200, 'Valid manage_token must allow owner cancellation');
+
+    // 6. Live IP rate limiting on a real production-configured server instance (rate limits ENABLED)
+    const rlDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bimchik-rl-'));
+    const rlPort = 3700 + Math.floor(Math.random() * 150);
+    const rlBase = `http://127.0.0.1:${rlPort}`;
+    const rlEnv = {
+      ...process.env,
+      NODE_ENV: 'production',
+      PORT: String(rlPort),
+      DATA_DIR: rlDir,
+      SESSION_SECRET: 'rl-test-secret-123',
+    };
+    delete rlEnv.BIMCHIK_DISABLE_RATE_LIMIT;
+
+    const rlProc = spawn(process.execPath, ['src/server.js'], {
+      cwd: path.join(__dirname, '..'),
+      env: rlEnv,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    try {
+      let ready = false;
+      for (let i = 0; i < 40; i++) {
+        try {
+          const r = await fetch(`${rlBase}/api/health`);
+          if (r.ok) {
+            ready = true;
+            break;
+          }
+        } catch {}
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      assert.ok(ready, 'Rate-limited server failed to start');
+
+      // Security headers check
+      const healthRes = await fetch(`${rlBase}/api/health`);
+      assert.equal(healthRes.headers.get('x-content-type-options'), 'nosniff');
+      assert.equal(healthRes.headers.get('x-frame-options'), 'SAMEORIGIN');
+
+      // Rapid booking flood simulation (like CS script): 2 allowed in 60s, 3rd returns 429 with Retry-After!
+      const rlBoot = await (await fetch(`${rlBase}/api/bootstrap`)).json();
+      const rlYork = rlBoot.services.find((s) => s.breed_name === 'Йорк' && s.weight_label === 'до 4 кг');
+      const rlDay = addDays(nextWeekday(3), 14);
+
+      const postBook = (phone) =>
+        fetch(`${rlBase}/api/bookings`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            salonId: 1,
+            groomerId: 'any',
+            date: rlDay,
+            startTime: '10:00',
+            petType: 'dog',
+            serviceId: rlYork.id,
+            clientName: 'Швидкий Тест',
+            clientPhone: phone,
+          }),
+        });
+
+      const b1 = await postBook('+380971001001');
+      const b2 = await postBook('+380971001002');
+      const b3 = await postBook('+380971001003');
+      assert.equal(b1.status, 201, '1st booking within burst limit should succeed');
+      assert.equal(b2.status, 201, '2nd booking within burst limit should succeed');
+      assert.equal(b3.status, 429, '3rd rapid booking within 60s must be blocked with 429');
+      assert.ok(Number(b3.headers.get('retry-after')) >= 1, '429 response must include Retry-After header');
+
+      // Login brute-force protection: 11th attempt within 15 min returns 429
+      let lastLoginStatus = 0;
+      for (let i = 0; i < 11; i++) {
+        const lr = await fetch(`${rlBase}/api/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: 'admin', password: `wrong-pass-${i}` }),
+        });
+        lastLoginStatus = lr.status;
+      }
+      assert.equal(lastLoginStatus, 429, '11th login attempt within 15 min must be rate-limited (429)');
+    } finally {
+      rlProc.kill('SIGTERM');
+      fs.rmSync(rlDir, { recursive: true, force: true });
+    }
   });
 });

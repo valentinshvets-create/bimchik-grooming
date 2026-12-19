@@ -1,8 +1,16 @@
 const express = require('express');
 const { verifyPassword, setSessionCookie, clearSessionCookie } = require('../auth');
+const { createRateLimiter } = require('../rate-limit');
 
 function createAuthRouter(db) {
   const router = express.Router();
+
+  const loginLimiter = createRateLimiter({
+    name: 'auth-login',
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    message: 'Забагато спроб входу. Зачекайте 15 хвилин і спробуйте ще раз.',
+  });
 
   router.get('/me', (req, res) => {
     if (!req.user) return res.json({ user: null });
@@ -15,7 +23,7 @@ function createAuthRouter(db) {
     res.json({ user: req.user, groomer });
   });
 
-  router.post('/login', (req, res) => {
+  router.post('/login', loginLimiter, (req, res) => {
     const username = String(req.body?.username || '').trim().toLowerCase();
     const password = String(req.body?.password || '');
     if (!username || !password) {

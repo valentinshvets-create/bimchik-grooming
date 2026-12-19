@@ -402,18 +402,21 @@
       </div>
       <div class="sheet-body">
         <p style="margin:0; font-size:0.86rem; color: var(--ink-500);">
-          Введіть номер телефону або код бронювання (наприклад <strong>BM-2601</strong>), щоб переглянути статус або скасувати візит.
+          Введіть номер телефону, на який оформлено запис (за бажанням — також код бронювання <strong>BM-XXXX</strong>), щоб переглянути статус або скасувати візит.
         </p>
-        <form id="lookup-form" style="display:flex; gap:8px;">
-          <input type="text" id="lookup-input" class="input" placeholder="+380... або BM-2601" required />
-          <button type="submit" class="btn btn-primary btn-sm">Знайти</button>
+        <form id="lookup-form" style="display:flex; flex-direction:column; gap:8px;">
+          <div style="display:flex; gap:8px;">
+            <input type="tel" id="lookup-phone" class="input" placeholder="+380 97 123 45 67" autocomplete="tel" required />
+            <button type="submit" class="btn btn-primary btn-sm" style="flex-shrink:0;">Знайти</button>
+          </div>
+          <input type="text" id="lookup-code" class="input" placeholder="Код запису (необов'язково, напр. BM-2601)" />
         </form>
         <div id="lookup-results" style="display:flex; flex-direction:column; gap:10px;"></div>
       </div>
     </div>
   </div>
 
-  <script src="/js/common.js?v=22"></script>
-  <script src="/js/client.js?v=22"></script>
+  <script src="/js/common.js?v=23"></script>
+  <script src="/js/client.js?v=23"></script>
 </body>
 </html>
