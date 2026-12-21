@@ -529,7 +529,18 @@ function createAdminRouter(db) {
 
     db.exec('BEGIN IMMEDIATE');
     try {
-      if (!b.force && !['cancelled', 'no_show'].includes(status) && !isGroomerFree(db, groomerId, salonId, dateStr, startMin, endMin)) {
+      const existingOverlaps = db
+        .prepare(
+          `SELECT COUNT(*) AS cnt
+           FROM bookings
+           WHERE groomer_id = ? AND date = ?
+             AND status NOT IN ('cancelled', 'no_show')
+             AND start_min < ? AND end_min > ?`
+        )
+        .get(groomerId, dateStr, endMin, startMin);
+      const overlapCount = Number(existingOverlaps?.cnt || 0);
+
+      if (b.strictOverlap && !b.force && !['cancelled', 'no_show'].includes(status) && !isGroomerFree(db, groomerId, salonId, dateStr, startMin, endMin)) {
         db.exec('ROLLBACK');
         return res.status(409).json({
           error: 'Майстер зайнятий або не працює у цій філії в обраний час',
@@ -586,7 +597,7 @@ function createAdminRouter(db) {
         end_time: minutesToTime(created.end_min),
         addons: [],
       }).catch(() => {});
-      res.status(201).json({ booking: created });
+      res.status(201).json({ booking: created, overlapCount });
     } catch (err) {
       db.exec('ROLLBACK');
       console.error(err);
@@ -674,7 +685,18 @@ function createAdminRouter(db) {
 
     db.exec('BEGIN IMMEDIATE');
     try {
-      if (slotChanged && !['cancelled', 'no_show'].includes(status) && !b.force) {
+      const existingOverlaps = db
+        .prepare(
+          `SELECT COUNT(*) AS cnt
+           FROM bookings
+           WHERE groomer_id = ? AND date = ? AND id != ?
+             AND status NOT IN ('cancelled', 'no_show')
+             AND start_min < ? AND end_min > ?`
+        )
+        .get(groomerId, dateStr, id, endMin, startMin);
+      const overlapCount = Number(existingOverlaps?.cnt || 0);
+
+      if (b.strictOverlap && slotChanged && !['cancelled', 'no_show'].includes(status) && !b.force) {
         if (!isGroomerFree(db, groomerId, salonId, dateStr, startMin, endMin, id)) {
           db.exec('ROLLBACK');
           return res.status(409).json({
@@ -716,7 +738,7 @@ function createAdminRouter(db) {
 
       const updated = db.prepare('SELECT * FROM bookings WHERE id = ?').get(id);
       db.exec('COMMIT');
-      res.json({ booking: updated });
+      res.json({ booking: updated, overlapCount });
     } catch (err) {
       db.exec('ROLLBACK');
       console.error(err);

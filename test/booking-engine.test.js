@@ -2317,4 +2317,122 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
     assert.equal(patchClear.json.booking.total_price, 0);
     assert.equal(patchClear.json.booking.price_display, '');
   });
+
+  it('allows overlapping booking slots in Admin panel (POST & PATCH) while keeping client bookings strictly non-overlapping (409)', async () => {
+    const aLogin = await req('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'admin', password: 'bimchik2026' },
+    });
+    assert.equal(aLogin.status, 200);
+    const aCookie = aLogin.setCookie[0].split(';')[0];
+
+    const boot = await req('/api/bootstrap');
+    const york = boot.json.services.find((s) => s.breed_name === 'Йорк' && s.weight_label === 'до 4 кг');
+    const alina = boot.json.groomers.find((g) => g.slug === 'alina');
+    const overlapDay = addDays(nextWeekday(3), 42); // clean Wednesday 6 weeks out
+
+    // 1. Admin creates 1st booking for Alina at 10:00–12:00
+    const b1 = await req('/api/admin/bookings', {
+      method: 'POST',
+      cookie: aCookie,
+      body: {
+        salonId: 1,
+        groomerId: alina.id,
+        date: overlapDay,
+        startTime: '10:00',
+        durationMin: 120,
+        breedName: 'Йорк',
+        petName: 'Перший',
+      },
+    });
+    assert.equal(b1.status, 201);
+    assert.equal(b1.json.overlapCount, 0);
+
+    // 2. Admin creates 2nd overlapping booking on the EXACT same time (10:00–12:00) WITHOUT force -> 201!
+    const b2 = await req('/api/admin/bookings', {
+      method: 'POST',
+      cookie: aCookie,
+      body: {
+        salonId: 1,
+        groomerId: alina.id,
+        date: overlapDay,
+        startTime: '10:00',
+        durationMin: 120,
+        breedName: 'Шпіц',
+        petName: 'Другий',
+      },
+    });
+    assert.equal(b2.status, 201, 'Admin must be able to overlap bookings on the exact same slot');
+    assert.equal(b2.json.overlapCount, 1);
+
+    // 3. Admin creates 3rd partially overlapping booking (10:30–11:30) -> 201!
+    const b3 = await req('/api/admin/bookings', {
+      method: 'POST',
+      cookie: aCookie,
+      body: {
+        salonId: 1,
+        groomerId: alina.id,
+        date: overlapDay,
+        startTime: '10:30',
+        durationMin: 60,
+        breedName: 'Чихуахуа',
+        petName: 'Третій',
+      },
+    });
+    assert.equal(b3.status, 201, 'Admin must be able to create partially overlapping booking');
+    assert.equal(b3.json.overlapCount, 2);
+
+    // 4. Admin creates booking at 15:00 then moves (PATCH) it directly on top of 10:00–12:00 -> 200!
+    const b4 = await req('/api/admin/bookings', {
+      method: 'POST',
+      cookie: aCookie,
+      body: {
+        salonId: 1,
+        groomerId: alina.id,
+        date: overlapDay,
+        startTime: '15:00',
+        durationMin: 90,
+        breedName: 'Мопс',
+        petName: 'Перенесений',
+      },
+    });
+    assert.equal(b4.status, 201);
+
+    const moved = await req(`/api/admin/bookings/${b4.json.booking.id}`, {
+      method: 'PATCH',
+      cookie: aCookie,
+      body: { startTime: '11:00', durationMin: 60 },
+    });
+    assert.equal(moved.status, 200, 'Admin PATCH must allow moving booking onto an overlapping time');
+    assert.equal(moved.json.overlapCount, 3);
+
+    // 5. Admin calendar returns all 4 overlapping bookings for Alina on that date
+    const cal = await req(`/api/admin/calendar?startDate=${overlapDay}&days=1`, { cookie: aCookie });
+    assert.equal(cal.status, 200);
+    const alinaBookings = cal.json.days[0].bookings.filter((x) => x.groomer_id === alina.id);
+    assert.equal(alinaBookings.length, 4, 'Calendar must expose all 4 stacked bookings for Alina');
+
+    // 6. Public client booking MUST STILL strictly forbid overlapping on Alina at 10:00 (409), even if force: true is passed!
+    const clientAttempt = await req('/api/bookings', {
+      method: 'POST',
+      body: {
+        salonId: 1,
+        groomerId: alina.id,
+        date: overlapDay,
+        startTime: '10:00',
+        petType: 'dog',
+        serviceId: york.id,
+        clientPhone: '+380971239988',
+        force: true,
+      },
+    });
+    assert.equal(clientAttempt.status, 409, 'Client booking must NEVER be allowed to overlap even with force:true');
+
+    // Public availability for Alina shows 10:00 unavailable
+    const pubSlots = await req(
+      `/api/availability/slots?salonId=1&date=${overlapDay}&durationMin=120&petType=dog&groomerId=${alina.id}`
+    );
+    assert.equal(pubSlots.status, 200);
+    assert.equal(pubSlots.json.slots.find((s) => s.time === '10:00').available, false);
+  });
 });

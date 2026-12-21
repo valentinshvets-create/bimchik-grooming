@@ -1350,6 +1350,7 @@
 
     const isEdit = Boolean(bk);
     const defaultSalonId = bk?.salon_id || preset.salonId || salons[0]?.id;
+    const defaultGroomerId = bk?.groomer_id || preset.groomerId || groomers[0]?.id;
     const defaultDate = bk?.date || preset.date || state.selectedDate || state.today;
     const defaultStart = bk?.start_time || preset.startTime || '10:00';
     title.textContent = isEdit ? `Запис ${bk.booking_code}` : 'Новий запис (телефон / рецепція)';
@@ -1397,7 +1398,7 @@
           <div class="field">
             <label>Майстер</label>
             <select id="ab-groomer" class="select">
-              ${groomers.map((g) => `<option value="${g.id}" ${(bk?.groomer_id || groomers[0]?.id) === g.id ? 'selected' : ''}>${escapeHtml(g.name)}</option>`).join('')}
+              ${groomers.map((g) => `<option value="${g.id}" ${defaultGroomerId === g.id ? 'selected' : ''}>${escapeHtml(g.name)}</option>`).join('')}
             </select>
           </div>
         </div>
@@ -1409,7 +1410,7 @@
           </div>
           <div class="field">
             <label>Початок</label>
-            <input type="time" id="ab-start" class="input" value="${defaultStart}" step="1800" />
+            <input type="time" id="ab-start" class="input" value="${defaultStart}" step="300" />
           </div>
           <div class="field">
             <label>Тривалість (хв)</label>
@@ -1418,6 +1419,8 @@
             </select>
           </div>
         </div>
+
+        <div id="ab-overlap-notice" style="display:none; padding:9px 12px; border-radius:var(--radius-sm); background:#fffbeb; border:1px solid #fcd34d; color:#92400e; font-size:0.8rem; line-height:1.4;"></div>
 
         <div class="choice-grid">
           <div class="field">
@@ -1485,13 +1488,75 @@
         </div>
 
         <div style="display:flex; gap:8px; justify-content:space-between; flex-wrap:wrap; margin-top:4px;">
-          ${isEdit ? `<button type="button" class="btn btn-danger btn-sm" id="btn-del-bk">Видалити запис</button>` : '<span></span>'}
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            ${isEdit ? `<button type="button" class="btn btn-danger btn-sm" id="btn-del-bk">Видалити запис</button>` : ''}
+            ${isEdit ? `<button type="button" class="btn btn-soft btn-sm" id="btn-stack-bk">+ Накласти запис</button>` : ''}
+          </div>
           <button type="submit" class="btn btn-primary btn-sm">${isEdit ? 'Зберегти зміни' : 'Створити запис'}</button>
         </div>
       </form>
     `;
 
     modal.classList.add('open');
+
+    const parseHHMM = (val) => {
+      const m = /^(\d{1,2}):(\d{2})/.exec(String(val || '').trim());
+      return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+    };
+
+    const updateOverlapNotice = () => {
+      const noticeEl = document.getElementById('ab-overlap-notice');
+      if (!noticeEl) return;
+      const gId = Number(document.getElementById('ab-groomer')?.value);
+      const dStr = document.getElementById('ab-date')?.value || '';
+      const sMin = parseHHMM(document.getElementById('ab-start')?.value);
+      const dur = Number(document.getElementById('ab-dur')?.value) || 120;
+      const st = document.getElementById('ab-status')?.value || 'confirmed';
+      if (!gId || !dStr || sMin === null || ['cancelled', 'no_show'].includes(st)) {
+        noticeEl.style.display = 'none';
+        return;
+      }
+      const eMin = sMin + dur;
+      const dayObj = (state.calendar?.days || []).find((d) => d.date === dStr);
+      const pool = dayObj ? dayObj.allBookings || dayObj.bookings || [] : [];
+      const overlaps = pool.filter(
+        (item) =>
+          item.groomer_id === gId &&
+          item.id !== bk?.id &&
+          !['cancelled', 'no_show'].includes(item.status) &&
+          item.start_min < eMin &&
+          item.end_min > sMin
+      );
+      if (!overlaps.length) {
+        noticeEl.style.display = 'none';
+        return;
+      }
+      const labels = overlaps
+        .slice(0, 2)
+        .map((o) => `${o.start_time}–${o.end_time}${o.breed_name || o.pet_name ? ` (${o.pet_name || o.breed_name})` : ''}`)
+        .join(', ');
+      noticeEl.innerHTML = `<strong>Накладання слотів:</strong> у майстра в цей час вже є запис ${escapeHtml(labels)}${overlaps.length > 2 ? ` та ще ${overlaps.length - 2}` : ''}. В адмін-панелі слоти накладаються поруч у календарі.`;
+      noticeEl.style.display = 'block';
+    };
+
+    ['ab-groomer', 'ab-date', 'ab-start', 'ab-dur', 'ab-status'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('change', updateOverlapNotice);
+      if (el && id === 'ab-start') el.addEventListener('input', updateOverlapNotice);
+    });
+    updateOverlapNotice();
+
+    const stackBtn = document.getElementById('btn-stack-bk');
+    if (stackBtn && isEdit) {
+      stackBtn.addEventListener('click', () => {
+        openBookingModal(null, {
+          salonId: Number(document.getElementById('ab-salon')?.value) || bk.salon_id,
+          groomerId: Number(document.getElementById('ab-groomer')?.value) || bk.groomer_id,
+          date: document.getElementById('ab-date')?.value || bk.date,
+          startTime: document.getElementById('ab-start')?.value || bk.start_time,
+        });
+      });
+    }
 
     const modalConfirmBtn = document.getElementById('btn-modal-confirm');
     if (modalConfirmBtn && isEdit) {
