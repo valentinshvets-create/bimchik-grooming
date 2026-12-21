@@ -218,6 +218,7 @@ function formatNewBookingMessage(booking, { statusOverride } = {}) {
   const petIcon = booking.pet_type === 'cat' ? '🐱' : '🐶';
   const petParts = [booking.pet_name, booking.breed_name].filter(Boolean).join(' · ');
   const weightSuffix = booking.pet_weight ? ` (${booking.pet_weight})` : '';
+  const petLineText = `${petParts}${weightSuffix}`.trim();
 
   const lines = [
     header,
@@ -225,9 +226,13 @@ function formatNewBookingMessage(booking, { statusOverride } = {}) {
     `📍 <b>Салон:</b> ${escapeHtmlTg(booking.salon_short_name || booking.salon_name || '')}`,
     `✂️ <b>Майстер:</b> ${escapeHtmlTg(booking.groomer_name || '')}`,
     `📅 <b>Дата і час:</b> ${escapeHtmlTg(formatDateUk(booking.date))} · ${escapeHtmlTg(startTime)}–${escapeHtmlTg(endTime)}`,
-    `${petIcon} <b>Улюбленець:</b> ${escapeHtmlTg(petParts + weightSuffix)}`,
-    `🧴 <b>Послуга:</b> ${escapeHtmlTg(booking.service_title || '')}`,
   ];
+  if (petLineText) {
+    lines.push(`${petIcon} <b>Улюбленець:</b> ${escapeHtmlTg(petLineText)}`);
+  }
+  if (booking.service_title) {
+    lines.push(`🧴 <b>Послуга:</b> ${escapeHtmlTg(booking.service_title)}`);
+  }
 
   if (addons.length) {
     lines.push(`✨ <b>Додатково:</b> ${escapeHtmlTg(addons.map((a) => a.title || a.breed_name).join(', '))}`);
@@ -237,17 +242,28 @@ function formatNewBookingMessage(booking, { statusOverride } = {}) {
   if (booking.is_kitten) flags.push('🐾 Малюк до 4 міс. (-20%)');
   if (flags.length) lines.push(flags.join(' · '));
 
-  lines.push(`💰 <b>Вартість:</b> ${escapeHtmlTg(booking.price_display || `${booking.total_price} грн`)} (~${Number(booking.duration_min) || 120} хв)`);
-  lines.push('');
-  lines.push(`👤 <b>Клієнт:</b> ${escapeHtmlTg(booking.client_name || '')}`);
-  lines.push(`📞 <b>Телефон:</b> ${escapeHtmlTg(booking.client_phone || '')}`);
+  const priceText = booking.price_display || (Number(booking.total_price) > 0 ? `${booking.total_price} грн` : '');
+  if (priceText) {
+    lines.push(`💰 <b>Вартість:</b> ${escapeHtmlTg(priceText)} (~${Number(booking.duration_min) || 120} хв)`);
+  }
 
+  const contactLines = [];
+  if (booking.client_name) {
+    contactLines.push(`👤 <b>Клієнт:</b> ${escapeHtmlTg(booking.client_name)}`);
+  }
+  if (booking.client_phone) {
+    contactLines.push(`📞 <b>Телефон:</b> ${escapeHtmlTg(booking.client_phone)}`);
+  }
   const igHtml = formatInstagramHtml(booking.client_instagram);
   if (igHtml) {
-    lines.push(`📸 <b>Instagram:</b> ${igHtml}`);
+    contactLines.push(`📸 <b>Instagram:</b> ${igHtml}`);
   }
   if (booking.client_notes) {
-    lines.push(`💬 <b>Коментар:</b> ${escapeHtmlTg(booking.client_notes)}`);
+    contactLines.push(`💬 <b>Коментар:</b> ${escapeHtmlTg(booking.client_notes)}`);
+  }
+  if (contactLines.length) {
+    lines.push('');
+    lines.push(...contactLines);
   }
 
   return lines.join('\n');
@@ -322,14 +338,18 @@ async function notifyBookingCancelled(db, booking) {
     }
     const startTime = booking.start_time || minutesToTime(booking.start_min);
     const petLine = [booking.pet_name, booking.breed_name].filter(Boolean).join(' · ');
-    const text = [
+    const contactLine = [booking.client_name, booking.client_phone, booking.client_instagram]
+      .filter(Boolean)
+      .join(' · ');
+    const lines = [
       `⚠️ <b>Клієнт скасував запис · ${escapeHtmlTg(booking.booking_code)}</b>`,
       '',
       `📍 ${escapeHtmlTg(booking.salon_short_name || '')} · ✂️ ${escapeHtmlTg(booking.groomer_name || '')}`,
       `📅 ${escapeHtmlTg(formatDateUk(booking.date))} о ${escapeHtmlTg(startTime)}`,
-      `🐾 ${escapeHtmlTg(petLine)}`,
-      `👤 ${escapeHtmlTg(booking.client_name || '')} · ${escapeHtmlTg(booking.client_phone || '')}`,
-    ].join('\n');
+    ];
+    if (petLine) lines.push(`🐾 ${escapeHtmlTg(petLine)}`);
+    if (contactLine) lines.push(`👤 ${escapeHtmlTg(contactLine)}`);
+    const text = lines.join('\n');
 
     await Promise.all(
       cfg.chatIds.map((chatId) =>

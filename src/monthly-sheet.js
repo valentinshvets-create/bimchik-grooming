@@ -116,9 +116,9 @@ function buildMonthlySheet(db, { monthQuery = '', groomerId = null } = {}) {
         const saved = cellMap.get(`${g.id}|${dateStr}|${slot}`);
         const autoBk = dayBookings[slot] || null;
         const autoBreed = autoBk
-          ? autoBk.pet_name
+          ? autoBk.breed_name && autoBk.pet_name
             ? `${autoBk.breed_name} (${autoBk.pet_name})`
-            : autoBk.breed_name
+            : autoBk.breed_name || autoBk.pet_name || ''
           : '';
 
         const hasManualBreed = saved && saved.breed_text !== null && saved.breed_text !== undefined;

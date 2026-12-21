@@ -228,18 +228,18 @@
                 <div>
                   <h3 class="b-pet-title">
                     ${bk.pet_type === 'cat' ? '🐱' : '🐶'}
-                    ${escapeHtml(bk.pet_name ? `${bk.pet_name} · ${bk.breed_name}` : bk.breed_name)}
+                    ${escapeHtml([bk.pet_name, bk.breed_name].filter(Boolean).join(' · ') || bk.service_title || bk.client_name || bk.client_instagram || 'Запис')}
                     ${bk.has_mats ? '<span class="status-pill status-pending" style="margin-left:6px;">Ковтуни</span>' : ''}
                   </h3>
-                  <div class="b-service-line">${escapeHtml(bk.service_title)}</div>
+                  ${bk.service_title ? `<div class="b-service-line">${escapeHtml(bk.service_title)}</div>` : ''}
                   ${addonsText ? `<div style="font-size:0.8rem; color:var(--sky-700); font-weight:700; margin-top:2px;">+ ${escapeHtml(addonsText)}</div>` : ''}
                 </div>
 
                 <div class="b-meta-row">
-                  <span>👤 ${escapeHtml(bk.client_name)}</span>
-                  <a href="tel:${escapeHtml(bk.client_phone)}" style="color:var(--sky-700); font-weight:700;">📞 ${escapeHtml(bk.client_phone)}</a>
+                  ${bk.client_name ? `<span>👤 ${escapeHtml(bk.client_name)}</span>` : ''}
+                  ${bk.client_phone ? `<a href="tel:${escapeHtml(bk.client_phone)}" style="color:var(--sky-700); font-weight:700;">📞 ${escapeHtml(bk.client_phone)}</a>` : ''}
                   ${instagramLinkHtml(bk.client_instagram)}
-                  <strong class="tabular" style="color:var(--ink-900);">${escapeHtml(bk.price_display)}</strong>
+                  ${bk.price_display ? `<strong class="tabular" style="color:var(--ink-900);">${escapeHtml(bk.price_display)}</strong>` : ''}
                 </div>
 
                 ${bk.client_notes ? `<div class="b-note-box"><strong>Коментар клієнта:</strong> ${escapeHtml(bk.client_notes)}</div>` : ''}

@@ -489,17 +489,33 @@ function createAdminRouter(db) {
 
   router.post('/bookings', (req, res) => {
     const b = req.body || {};
-    const salonId = Number(b.salonId);
-    const groomerId = Number(b.groomerId);
-    const dateStr = String(b.date || '');
-    const startMin = timeToMinutes(b.startTime);
+    const fallbackSalon = db
+      .prepare('SELECT id FROM salons WHERE active = 1 ORDER BY id ASC LIMIT 1')
+      .get();
+    const fallbackGroomer = db
+      .prepare('SELECT id FROM groomers WHERE active = 1 ORDER BY sort_order ASC, id ASC LIMIT 1')
+      .get();
+
+    const salonId = Number(b.salonId) || Number(fallbackSalon?.id || 1);
+    const groomerId = Number(b.groomerId) || Number(fallbackGroomer?.id || 1);
+    const rawDate = String(b.date || '').trim();
+    const dateStr = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : getKyivNow().date;
+    const parsedStart =
+      typeof b.startMin === 'number' && Number.isFinite(b.startMin)
+        ? b.startMin
+        : timeToMinutes(b.startTime);
+    const startMin = Number.isFinite(parsedStart) && parsedStart >= 0 && parsedStart < 1440 ? parsedStart : 600;
     const durationMin = Math.max(30, Math.min(240, Number(b.durationMin) || 120));
     const endMin = startMin + durationMin;
     const petType = b.petType === 'cat' ? 'cat' : 'dog';
     const petName = String(b.petName || '').trim();
-    const breedName = String(b.breedName || 'Грумінг').trim();
-    const serviceTitle = String(b.serviceTitle || `Повний комплекс · ${breedName}`).trim();
-    const totalPrice = Number(b.totalPrice) || 1100;
+    const breedName = String(b.breedName ?? '').trim();
+    const serviceTitle =
+      b.serviceTitle !== undefined ? String(b.serviceTitle || '').trim() : breedName;
+    const rawPrice = b.totalPrice;
+    const hasPrice = rawPrice !== undefined && rawPrice !== null && String(rawPrice).trim() !== '';
+    const totalPrice = hasPrice ? Math.max(0, Number(rawPrice) || 0) : 0;
+    const priceDisplay = totalPrice > 0 ? `${totalPrice} грн` : '';
     const clientName = String(b.clientName || '').trim();
     const clientPhone = String(b.clientPhone || '').trim();
     const clientInstagram = normalizeInstagram(b.clientInstagram ?? b.client_instagram);
@@ -510,10 +526,6 @@ function createAdminRouter(db) {
       (status !== 'completed' && isBookingEnded(dateStr, endMin))
         ? 1
         : 0;
-
-    if (!salonId || !groomerId || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr) || !clientName || !clientPhone) {
-      return res.status(400).json({ error: "Заповніть обов'язкові поля (салон, майстер, дата, клієнт, телефон)" });
-    }
 
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -548,7 +560,7 @@ function createAdminRouter(db) {
           serviceTitle,
           b.hasMats ? 1 : 0,
           totalPrice,
-          `${totalPrice} грн`,
+          priceDisplay,
           durationMin,
           clientName,
           clientPhone,
@@ -591,15 +603,48 @@ function createAdminRouter(db) {
     if (b.status !== undefined && !VALID_BOOKING_STATUSES.includes(b.status)) {
       return res.status(400).json({ error: 'Недопустимий статус запису' });
     }
-    const salonId = b.salonId ? Number(b.salonId) : existing.salon_id;
-    const groomerId = b.groomerId ? Number(b.groomerId) : existing.groomer_id;
-    const dateStr = b.date ? String(b.date) : existing.date;
-    const startMin = b.startTime ? timeToMinutes(b.startTime) : existing.start_min;
-    const durationMin = b.durationMin ? Number(b.durationMin) : existing.duration_min;
+    const salonId = Number(b.salonId) || existing.salon_id;
+    const groomerId = Number(b.groomerId) || existing.groomer_id;
+    const rawDate = b.date ? String(b.date).trim() : '';
+    const dateStr = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : existing.date;
+    const parsedStart = b.startTime ? timeToMinutes(b.startTime) : null;
+    const startMin =
+      parsedStart !== null && Number.isFinite(parsedStart) ? parsedStart : existing.start_min;
+    const durationMin = Number(b.durationMin)
+      ? Math.max(30, Math.min(240, Number(b.durationMin)))
+      : existing.duration_min;
     const endMin = startMin + durationMin;
     const status = b.status || existing.status;
-    const totalPrice = b.totalPrice !== undefined ? Number(b.totalPrice) : existing.total_price;
-    const priceDisplay = b.totalPrice !== undefined ? `${totalPrice} грн` : existing.price_display;
+
+    let totalPrice = existing.total_price;
+    let priceDisplay = existing.price_display;
+    if (b.totalPrice !== undefined) {
+      const hasPrice = b.totalPrice !== null && String(b.totalPrice).trim() !== '';
+      totalPrice = hasPrice ? Math.max(0, Number(b.totalPrice) || 0) : 0;
+      priceDisplay = totalPrice > 0 ? `${totalPrice} грн` : '';
+    }
+
+    const petType = b.petType === 'cat' || b.petType === 'dog' ? b.petType : existing.pet_type;
+    const petName =
+      b.petName !== undefined || b.pet_name !== undefined
+        ? String(b.petName ?? b.pet_name ?? '').trim()
+        : existing.pet_name || '';
+    const breedName =
+      b.breedName !== undefined || b.breed_name !== undefined
+        ? String(b.breedName ?? b.breed_name ?? '').trim()
+        : existing.breed_name || '';
+    const serviceTitle =
+      b.serviceTitle !== undefined || b.service_title !== undefined
+        ? String(b.serviceTitle ?? b.service_title ?? '').trim()
+        : existing.service_title || '';
+    const clientName =
+      b.clientName !== undefined || b.client_name !== undefined
+        ? String(b.clientName ?? b.client_name ?? '').trim()
+        : existing.client_name || '';
+    const clientPhone =
+      b.clientPhone !== undefined || b.client_phone !== undefined
+        ? String(b.clientPhone ?? b.client_phone ?? '').trim()
+        : existing.client_phone || '';
     const clientInstagram =
       b.client_instagram !== undefined || b.clientInstagram !== undefined
         ? normalizeInstagram(b.client_instagram ?? b.clientInstagram)
@@ -642,7 +687,9 @@ function createAdminRouter(db) {
         `UPDATE bookings
          SET salon_id = ?, groomer_id = ?, date = ?, start_min = ?, end_min = ?,
              duration_min = ?, status = ?, auto_complete_disabled = ?, total_price = ?, price_display = ?,
-             client_instagram = ?, client_notes = ?, groomer_notes = ?, updated_at = CURRENT_TIMESTAMP
+             pet_type = ?, pet_name = ?, breed_name = ?, service_title = ?,
+             client_name = ?, client_phone = ?, client_instagram = ?, client_notes = ?, groomer_notes = ?,
+             updated_at = CURRENT_TIMESTAMP
          WHERE id = ?`
       ).run(
         salonId,
@@ -655,6 +702,12 @@ function createAdminRouter(db) {
         autoDisabled,
         totalPrice,
         priceDisplay,
+        petType,
+        petName,
+        breedName,
+        serviceTitle,
+        clientName,
+        clientPhone,
         clientInstagram,
         clientNotes,
         groomerNotes,

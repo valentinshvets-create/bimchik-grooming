@@ -2181,4 +2181,140 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
       fs.rmSync(rlDir, { recursive: true, force: true });
     }
   });
+
+  it('allows public booking with phone only (all other fields optional) and admin booking with all fields optional', async () => {
+    const boot = await req('/api/bootstrap');
+    const york = boot.json.services.find((s) => s.breed_name === 'Йорк' && s.weight_label === 'до 4 кг');
+    const alina = boot.json.groomers.find((g) => g.slug === 'alina');
+    const futureDay = addDays(nextWeekday(2), 35);
+
+    // 1. Public booking with ONLY phone (empty clientName, petName, clientInstagram, clientNotes) succeeds (201)
+    const phoneOnlyPublic = await req('/api/bookings', {
+      method: 'POST',
+      body: {
+        salonId: 1,
+        groomerId: alina.id,
+        date: futureDay,
+        startTime: '10:00',
+        petType: 'dog',
+        serviceId: york.id,
+        clientPhone: '0974445566',
+      },
+    });
+    assert.equal(phoneOnlyPublic.status, 201, 'Public booking with phone only (no name/ig/pet) must succeed');
+    assert.equal(phoneOnlyPublic.json.booking.client_name, '');
+    assert.equal(phoneOnlyPublic.json.booking.client_phone, '+380974445566');
+
+    // Public booking without phone is STILL rejected (400)
+    const noPhonePublic = await req('/api/bookings', {
+      method: 'POST',
+      body: {
+        salonId: 1,
+        groomerId: alina.id,
+        date: futureDay,
+        startTime: '12:30',
+        petType: 'dog',
+        serviceId: york.id,
+        clientName: 'Без Телефону',
+        clientPhone: '',
+      },
+    });
+    assert.equal(noPhonePublic.status, 400, 'Public booking without phone must still return 400');
+
+    // 2. Admin booking works with ALL fields optional (no phone, no instagram, no name, no breed, no service, no price)
+    const aLogin = await req('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'admin', password: 'bimchik2026' },
+    });
+    assert.equal(aLogin.status, 200);
+    const aCookie = aLogin.setCookie[0].split(';')[0];
+
+    // 2a. Admin booking with ONLY Instagram (no phone, no name, no breed, no price)
+    const igOnlyAdmin = await req('/api/admin/bookings', {
+      method: 'POST',
+      cookie: aCookie,
+      body: {
+        salonId: 1,
+        groomerId: alina.id,
+        date: futureDay,
+        startTime: '12:30',
+        clientInstagram: '@only_ig_client',
+      },
+    });
+    assert.equal(igOnlyAdmin.status, 201, 'Admin booking with only Instagram (no phone/name/breed) must succeed');
+    assert.equal(igOnlyAdmin.json.booking.client_phone, '');
+    assert.equal(igOnlyAdmin.json.booking.client_name, '');
+    assert.equal(igOnlyAdmin.json.booking.client_instagram, '@only_ig_client');
+    assert.equal(igOnlyAdmin.json.booking.total_price, 0);
+    assert.equal(igOnlyAdmin.json.booking.price_display, '');
+
+    // 2b. Admin booking with ALL text/contact/price fields completely empty
+    const completelyBlankAdmin = await req('/api/admin/bookings', {
+      method: 'POST',
+      cookie: aCookie,
+      body: {
+        salonId: 1,
+        groomerId: alina.id,
+        date: futureDay,
+        startTime: '15:00',
+        breedName: '',
+        serviceTitle: '',
+        clientName: '',
+        clientPhone: '',
+        clientInstagram: '',
+        totalPrice: '',
+      },
+    });
+    assert.equal(completelyBlankAdmin.status, 201, 'Admin booking with all optional fields blank must succeed');
+    const blankBk = completelyBlankAdmin.json.booking;
+    assert.equal(blankBk.client_name, '');
+    assert.equal(blankBk.client_phone, '');
+    assert.equal(blankBk.client_instagram, '');
+    assert.equal(blankBk.breed_name, '');
+    assert.equal(blankBk.service_title, '');
+    assert.equal(blankBk.total_price, 0);
+
+    // 2c. Admin booking with completely empty JSON body {} (uses safe defaults + force)
+    const emptyBodyAdmin = await req('/api/admin/bookings', {
+      method: 'POST',
+      cookie: aCookie,
+      body: { force: true },
+    });
+    assert.equal(emptyBodyAdmin.status, 201, 'Admin booking with empty fields must fall back to defaults and succeed');
+
+    // 2d. Admin PATCH can fill in and later clear client/pet/breed/phone/price fields
+    const patchFill = await req(`/api/admin/bookings/${blankBk.id}`, {
+      method: 'PATCH',
+      cookie: aCookie,
+      body: {
+        clientName: 'Марія',
+        clientPhone: '+380971112299',
+        petName: 'Луна',
+        breedName: 'Шпіц',
+        serviceTitle: 'Повний комплекс · Шпіц',
+        totalPrice: 1300,
+      },
+    });
+    assert.equal(patchFill.status, 200);
+    assert.equal(patchFill.json.booking.client_name, 'Марія');
+    assert.equal(patchFill.json.booking.client_phone, '+380971112299');
+    assert.equal(patchFill.json.booking.breed_name, 'Шпіц');
+    assert.equal(patchFill.json.booking.total_price, 1300);
+
+    const patchClear = await req(`/api/admin/bookings/${blankBk.id}`, {
+      method: 'PATCH',
+      cookie: aCookie,
+      body: {
+        clientName: '',
+        clientPhone: '',
+        client_instagram: '',
+        totalPrice: '',
+      },
+    });
+    assert.equal(patchClear.status, 200);
+    assert.equal(patchClear.json.booking.client_name, '');
+    assert.equal(patchClear.json.booking.client_phone, '');
+    assert.equal(patchClear.json.booking.total_price, 0);
+    assert.equal(patchClear.json.booking.price_display, '');
+  });
 });

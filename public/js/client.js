@@ -1221,8 +1221,8 @@
       </div>
 
       <div class="field">
-        <label for="bk-client-name">Ваше ім'я *</label>
-        <input type="text" id="bk-client-name" class="input" placeholder="Наприклад, Олена" value="${escapeHtml(b.clientName)}" required />
+        <label for="bk-client-name">Ваше ім'я</label>
+        <input type="text" id="bk-client-name" class="input" placeholder="Наприклад, Олена" value="${escapeHtml(b.clientName)}" />
       </div>
 
       <div class="field">
@@ -1343,10 +1343,6 @@
 
   async function submitBooking() {
     const b = state.booking;
-    if (!b.clientName.trim() || b.clientName.trim().length < 2) {
-      toast("Введіть ваше ім'я", 'error');
-      return;
-    }
     const normalizedPhone = normalizeUaPhone(b.clientPhone);
     if (!isValidUaPhone(normalizedPhone)) {
       toast('Введіть коректний український номер телефону (наприклад, +380 97 123 45 67)', 'error');

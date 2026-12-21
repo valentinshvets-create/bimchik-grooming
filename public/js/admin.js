@@ -437,7 +437,7 @@
             <button type="button" class="gcal-pending-jump" data-jump-pending-date="${p.date}" data-jump-pending-id="${p.id}" title="Перейти на ${sd.day}.${sd.month} о ${p.start_time}">
               <span class="gcal-pending-dot" style="background:${escapeHtml(p.groomer_color || '#f59e0b')};"></span>
               <span class="tabular">${sd.day}.${sd.month} · ${p.start_time}</span>
-              <span>${escapeHtml(p.pet_name || p.breed_name)} (${escapeHtml(p.groomer_name.split(' ')[0])})</span>
+              <span>${escapeHtml(p.pet_name || p.breed_name || p.client_name || p.client_instagram || p.client_phone || p.booking_code)} (${escapeHtml(p.groomer_name.split(' ')[0])})</span>
             </button>`;
           })
           .join('')}
@@ -921,7 +921,14 @@
             const bg = ev.groomer_color || '#1fa2df';
             const salonNum = salonIdxMap.get(ev.salon_id) || 1;
             const addonsShort = ev.addons?.length ? ` + ${ev.addons.map((a) => a.title.split(' ')[0]).join(', ')}` : '';
-            const petLine = ev.pet_name ? `${ev.breed_name} · ${ev.pet_name}` : ev.breed_name;
+            const petLine =
+              [ev.breed_name, ev.pet_name].filter(Boolean).join(' · ') ||
+              ev.service_title ||
+              ev.client_name ||
+              ev.client_instagram ||
+              ev.client_phone ||
+              ev.booking_code;
+            const contactLine = [ev.client_name, ev.client_phone].filter(Boolean).join(' · ');
             const igBadgeHtml = instagramLinkHtml(ev.client_instagram, { onSlot: true, stopPropagation: true });
 
             const statusFlagDay =
@@ -948,17 +955,27 @@
                 ? '<span class="gcal-ev-badge is-noshow-badge">Скас.</span>'
                 : '';
 
-            const igText = ev.client_instagram ? ` · IG: ${ev.client_instagram}` : '';
-            const tooltip = `${ev.start_time}–${ev.end_time} · ${petLine} · ${ev.client_name} (${ev.client_phone}${igText}) · ${ev.price_display}${addonsShort} · ${ev.groomer_name} (Салон ${salonNum})`;
+            const tooltipParts = [
+              `${ev.start_time}–${ev.end_time}`,
+              petLine,
+              [ev.client_name, ev.client_phone, ev.client_instagram ? `IG: ${ev.client_instagram}` : '']
+                .filter(Boolean)
+                .join(' · '),
+              ev.price_display ? `${ev.price_display}${addonsShort}` : addonsShort.trim(),
+              `${ev.groomer_name} (Салон ${salonNum})`,
+            ].filter(Boolean);
+            const tooltip = tooltipParts.join(' · ');
 
             if (isWeek) {
+              const weekTitle = ev.pet_name || ev.breed_name || ev.client_name || ev.client_instagram || ev.client_phone || ev.booking_code;
+              const weekSub = ev.breed_name && ev.breed_name !== weekTitle ? ev.breed_name : ev.client_name && ev.client_name !== weekTitle ? ev.client_name : '';
               return `
                 <div class="gcal-event is-${ev.status} ${muted ? 'is-muted' : ''}"
                      style="top:${top}px; height:${height}px; left:calc(${leftPct}% + 1px); width:calc(${colWidthPct}% - 2px); --ev-bg:${escapeHtml(bg)};"
                      data-edit-booking="${ev.id}" title="${escapeHtml(tooltip)}">
-                  <div class="gcal-ev-title">${escapeHtml(ev.pet_name || ev.breed_name)}</div>
-                  <div class="gcal-ev-meta">${escapeHtml(ev.breed_name)}</div>
-                  ${height >= 58 ? `<div class="gcal-ev-meta tabular">${escapeHtml(ev.price_display)}</div>` : ''}
+                  <div class="gcal-ev-title">${escapeHtml(weekTitle)}</div>
+                  ${weekSub ? `<div class="gcal-ev-meta">${escapeHtml(weekSub)}</div>` : ''}
+                  ${height >= 58 && ev.price_display ? `<div class="gcal-ev-meta tabular">${escapeHtml(ev.price_display)}</div>` : ''}
                   ${statusFlagWeek ? `<div style="margin-top:auto;">${statusFlagWeek}</div>` : ''}
                 </div>`;
             }
@@ -968,9 +985,9 @@
                    style="top:${top}px; height:${height}px; left:calc(${leftPct}% + 2px); width:calc(${colWidthPct}% - 4px); --ev-bg:${escapeHtml(bg)};"
                    data-edit-booking="${ev.id}" title="${escapeHtml(tooltip)}">
                 <div class="gcal-ev-title">${escapeHtml(petLine)}</div>
-                <div class="gcal-ev-meta">${escapeHtml(ev.client_name)} · ${escapeHtml(ev.client_phone)}</div>
+                ${contactLine ? `<div class="gcal-ev-meta">${escapeHtml(contactLine)}</div>` : ''}
                 ${igBadgeHtml && height >= 84 ? `<div class="gcal-ev-meta">${igBadgeHtml}</div>` : ''}
-                <div class="gcal-ev-meta tabular">${escapeHtml(ev.price_display)}${escapeHtml(addonsShort)}</div>
+                ${ev.price_display || addonsShort ? `<div class="gcal-ev-meta tabular">${escapeHtml(ev.price_display)}${escapeHtml(addonsShort)}</div>` : ''}
                 ${
                   height >= 64
                     ? `<div class="gcal-ev-sub">
@@ -1284,6 +1301,17 @@
         ${filteredBookings
           .map((bk) => {
             const igHtml = instagramLinkHtml(bk.client_instagram, { stopPropagation: true });
+            const titleText =
+              [bk.pet_name, bk.breed_name].filter(Boolean).join(' · ') ||
+              bk.service_title ||
+              bk.client_name ||
+              bk.client_instagram ||
+              bk.client_phone ||
+              bk.booking_code;
+            const clientLabel =
+              bk.client_name && bk.client_phone
+                ? `${bk.client_name} (${bk.client_phone})`
+                : bk.client_name || bk.client_phone || '';
             return `
           <article class="b-card is-${bk.status}" data-edit-booking="${bk.id}" style="cursor:pointer; border-left: 5px solid ${bk.status === 'no_show' ? '#78909c' : escapeHtml(bk.groomer_color || '#1fa2df')};">
             <div class="b-card-top">
@@ -1293,14 +1321,14 @@
               </div>
               ${statusBadge(bk.status)}
             </div>
-            <h3 class="b-pet-title">${bk.pet_type === 'cat' ? '🐱' : '🐶'} ${escapeHtml(bk.pet_name ? `${bk.pet_name} · ${bk.breed_name}` : bk.breed_name)}</h3>
-            <div class="b-service-line">${escapeHtml(bk.service_title)}</div>
+            <h3 class="b-pet-title">${bk.pet_type === 'cat' ? '🐱' : '🐶'} ${escapeHtml(titleText)}</h3>
+            ${bk.service_title ? `<div class="b-service-line">${escapeHtml(bk.service_title)}</div>` : ''}
             <div class="b-meta-row">
               <span>📍 ${escapeHtml(bk.salon_short_name)}</span>
               <span><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${escapeHtml(bk.groomer_color || '#1fa2df')};margin-right:4px;"></span>${escapeHtml(bk.groomer_name)}</span>
-              <span>👤 ${escapeHtml(bk.client_name)} (${escapeHtml(bk.client_phone)})</span>
+              ${clientLabel ? `<span>👤 ${escapeHtml(clientLabel)}</span>` : ''}
               ${igHtml}
-              <strong class="tabular">${escapeHtml(bk.price_display)}</strong>
+              ${bk.price_display ? `<strong class="tabular">${escapeHtml(bk.price_display)}</strong>` : ''}
             </div>
             <div class="b-actions">
               ${bk.status === 'pending' ? `<button type="button" class="btn btn-primary btn-xs" data-quick-confirm="${bk.id}">✓ Підтвердити</button>` : ''}
@@ -1339,9 +1367,25 @@
       </div>`
         : '';
 
+    const editQuickSummary = isEdit
+      ? `
+      <div class="summary-box">
+        <div class="summary-row"><span>Поточний статус</span><strong>${statusBadge(bk.status)}</strong></div>
+        ${bk.client_phone ? `<div class="summary-row"><span>Телефон</span><strong><a href="tel:${escapeHtml(bk.client_phone)}">${escapeHtml(bk.client_phone)}</a></strong></div>` : ''}
+        ${igLinkInSummary ? `<div class="summary-row"><span>Instagram</span><strong>${igLinkInSummary}</strong></div>` : ''}
+      </div>`
+      : '';
+
+    const defaultPriceValue = isEdit
+      ? Number(bk.total_price) > 0
+        ? String(bk.total_price)
+        : ''
+      : '';
+
     body.innerHTML = `
-      <form id="admin-bk-form" style="display:grid; gap:12px;">
+      <form id="admin-bk-form" novalidate style="display:grid; gap:12px;">
         ${quickConfirmBar}
+        ${editQuickSummary}
 
         <div class="choice-grid">
           <div class="field">
@@ -1361,11 +1405,11 @@
         <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px;">
           <div class="field">
             <label>Дата</label>
-            <input type="date" id="ab-date" class="input" value="${defaultDate}" required />
+            <input type="date" id="ab-date" class="input" value="${defaultDate}" />
           </div>
           <div class="field">
             <label>Початок</label>
-            <input type="time" id="ab-start" class="input" value="${defaultStart}" step="1800" required />
+            <input type="time" id="ab-start" class="input" value="${defaultStart}" step="1800" />
           </div>
           <div class="field">
             <label>Тривалість (хв)</label>
@@ -1375,51 +1419,39 @@
           </div>
         </div>
 
-        ${
-          !isEdit
-            ? `
-          <div class="choice-grid">
-            <div class="field">
-              <label>Тип улюбленця</label>
-              <select id="ab-pet-type" class="select">
-                <option value="dog">Собака</option>
-                <option value="cat">Кіт</option>
-              </select>
-            </div>
-            <div class="field">
-              <label>Кличка</label>
-              <input type="text" id="ab-pet-name" class="input" placeholder="Барні" />
-            </div>
+        <div class="choice-grid">
+          <div class="field">
+            <label>Тип улюбленця</label>
+            <select id="ab-pet-type" class="select">
+              <option value="dog" ${(bk?.pet_type || 'dog') === 'dog' ? 'selected' : ''}>Собака</option>
+              <option value="cat" ${bk?.pet_type === 'cat' ? 'selected' : ''}>Кіт</option>
+            </select>
           </div>
-          <div class="choice-grid">
-            <div class="field">
-              <label>Порода</label>
-              <input type="text" id="ab-breed" class="input" placeholder="Йорк / Шпіц / Мальтіпу" required />
-            </div>
-            <div class="field">
-              <label>Послуга</label>
-              <input type="text" id="ab-service" class="input" value="Повний комплекс" required />
-            </div>
+          <div class="field">
+            <label>Кличка</label>
+            <input type="text" id="ab-pet-name" class="input" placeholder="Барні" value="${escapeHtml(bk?.pet_name || '')}" />
           </div>
-          <div class="choice-grid">
-            <div class="field">
-              <label>Ім'я клієнта *</label>
-              <input type="text" id="ab-client" class="input" placeholder="Олена" required />
-            </div>
-            <div class="field">
-              <label>Телефон *</label>
-              <input type="tel" id="ab-phone" class="input" placeholder="+380..." required />
-            </div>
-          </div>`
-            : `
-          <div class="summary-box">
-            <div class="summary-row"><span>Поточний статус</span><strong>${statusBadge(bk.status)}</strong></div>
-            <div class="summary-row"><span>Улюбленець</span><strong>${escapeHtml(bk.pet_name || '—')} · ${escapeHtml(bk.breed_name)}</strong></div>
-            <div class="summary-row"><span>Послуга</span><strong>${escapeHtml(bk.service_title)}</strong></div>
-            <div class="summary-row"><span>Клієнт</span><strong>${escapeHtml(bk.client_name)} · <a href="tel:${escapeHtml(bk.client_phone)}">${escapeHtml(bk.client_phone)}</a></strong></div>
-            ${igLinkInSummary ? `<div class="summary-row"><span>Instagram</span><strong>${igLinkInSummary}</strong></div>` : ''}
-          </div>`
-        }
+        </div>
+        <div class="choice-grid">
+          <div class="field">
+            <label>Порода</label>
+            <input type="text" id="ab-breed" class="input" placeholder="Йорк / Шпіц / Мальтіпу" value="${escapeHtml(bk?.breed_name || '')}" />
+          </div>
+          <div class="field">
+            <label>Послуга</label>
+            <input type="text" id="ab-service" class="input" placeholder="Повний комплекс" value="${escapeHtml(isEdit ? bk?.service_title || '' : '')}" />
+          </div>
+        </div>
+        <div class="choice-grid">
+          <div class="field">
+            <label>Ім'я клієнта</label>
+            <input type="text" id="ab-client" class="input" placeholder="Олена" value="${escapeHtml(bk?.client_name || '')}" />
+          </div>
+          <div class="field">
+            <label>Телефон</label>
+            <input type="tel" id="ab-phone" class="input" placeholder="+380..." value="${escapeHtml(bk?.client_phone || '')}" />
+          </div>
+        </div>
 
         <div class="field">
           <label for="ab-instagram">Instagram клієнта</label>
@@ -1429,7 +1461,7 @@
         <div class="choice-grid">
           <div class="field">
             <label>Вартість (грн)</label>
-            <input type="number" id="ab-price" class="input" value="${bk?.total_price || 1200}" min="0" step="50" required />
+            <input type="number" id="ab-price" class="input" placeholder="1200" value="${escapeHtml(defaultPriceValue)}" min="0" step="50" />
           </div>
           <div class="field">
             <label>Статус</label>
@@ -1482,6 +1514,11 @@
     document.getElementById('admin-bk-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       try {
+        const rawBreed = document.getElementById('ab-breed').value.trim();
+        const rawService = document.getElementById('ab-service').value.trim();
+        const rawPrice = document.getElementById('ab-price').value.trim();
+        const priceVal = rawPrice === '' ? '' : Math.max(0, Number(rawPrice) || 0);
+
         if (isEdit) {
           await api(`/api/admin/bookings/${bk.id}`, {
             method: 'PATCH',
@@ -1491,7 +1528,13 @@
               date: document.getElementById('ab-date').value,
               startTime: document.getElementById('ab-start').value,
               durationMin: Number(document.getElementById('ab-dur').value),
-              totalPrice: Number(document.getElementById('ab-price').value),
+              petType: document.getElementById('ab-pet-type').value,
+              petName: document.getElementById('ab-pet-name').value.trim(),
+              breedName: rawBreed,
+              serviceTitle: rawService,
+              clientName: document.getElementById('ab-client').value.trim(),
+              clientPhone: document.getElementById('ab-phone').value.trim(),
+              totalPrice: priceVal,
               status: document.getElementById('ab-status').value,
               client_instagram: document.getElementById('ab-instagram').value,
               client_notes: document.getElementById('ab-notes').value,
@@ -1499,6 +1542,10 @@
           });
           toast('Запис оновлено', 'success');
         } else {
+          const serviceTitle =
+            rawService && rawBreed && !rawService.toLowerCase().includes(rawBreed.toLowerCase())
+              ? `${rawService} · ${rawBreed}`
+              : rawService || rawBreed;
           await api('/api/admin/bookings', {
             method: 'POST',
             body: {
@@ -1508,13 +1555,13 @@
               startTime: document.getElementById('ab-start').value,
               durationMin: Number(document.getElementById('ab-dur').value),
               petType: document.getElementById('ab-pet-type').value,
-              petName: document.getElementById('ab-pet-name').value,
-              breedName: document.getElementById('ab-breed').value,
-              serviceTitle: `${document.getElementById('ab-service').value} · ${document.getElementById('ab-breed').value}`,
-              clientName: document.getElementById('ab-client').value,
-              clientPhone: document.getElementById('ab-phone').value,
+              petName: document.getElementById('ab-pet-name').value.trim(),
+              breedName: rawBreed,
+              serviceTitle,
+              clientName: document.getElementById('ab-client').value.trim(),
+              clientPhone: document.getElementById('ab-phone').value.trim(),
               clientInstagram: document.getElementById('ab-instagram').value,
-              totalPrice: Number(document.getElementById('ab-price').value),
+              totalPrice: priceVal,
               status: document.getElementById('ab-status').value,
               clientNotes: document.getElementById('ab-notes').value,
             },

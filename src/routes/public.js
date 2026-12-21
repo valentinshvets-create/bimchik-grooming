@@ -286,9 +286,6 @@ function createPublicRouter(db) {
     if (!Number.isFinite(startMin) || startMin < 420 || startMin > 1320) {
       return res.status(400).json({ error: 'Оберіть один із доступних слотів: 10:00, 12:30, 15:00 або відкрите віконце' });
     }
-    if (!clientName || clientName.length < 2) {
-      return res.status(400).json({ error: "Введіть ваше ім'я" });
-    }
     if (!isValidUaPhone(clientPhone)) {
       return res.status(400).json({
         error: 'Введіть коректний український номер телефону (наприклад, +380 97 123 45 67)',
