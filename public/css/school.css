@@ -72,6 +72,119 @@
   }
 }
 
+/* Top Promo Banner */
+.school-promo-wrap {
+  padding: 14px 0 0;
+}
+
+@media (min-width: 861px) {
+  .school-promo-wrap {
+    padding: 20px 0 0;
+  }
+}
+
+.school-promo-banner {
+  background: linear-gradient(135deg, #142736 0%, #0e3d5c 62%, #136e9e 100%);
+  color: #ffffff;
+  border-radius: var(--radius-lg);
+  border: 1px solid rgba(188, 229, 253, 0.28);
+  padding: 16px 18px;
+  box-shadow: 0 12px 30px rgba(14, 46, 72, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (min-width: 820px) {
+  .school-promo-banner {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px 26px;
+    gap: 24px;
+  }
+}
+
+.school-promo-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.school-promo-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.school-promo-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(15, 157, 104, 0.22);
+  border: 1px solid rgba(110, 231, 183, 0.48);
+  color: #a7f3d0;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.school-promo-start {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  color: #e3f4fe;
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.school-promo-title {
+  margin: 2px 0 0;
+  font-size: clamp(1rem, 2.6vw, 1.24rem);
+  font-weight: 800;
+  line-height: 1.3;
+  color: #ffffff;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 8px;
+}
+
+.school-promo-old {
+  color: rgba(227, 244, 254, 0.65);
+  text-decoration: line-through;
+  text-decoration-thickness: 1.6px;
+  font-weight: 700;
+  font-size: 0.92em;
+}
+
+.school-promo-new {
+  color: #7dd3fc;
+  font-weight: 900;
+  font-size: 1.08em;
+}
+
+.school-promo-note {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.84);
+}
+
+.school-promo-cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
 /* School Hero */
 .school-hero {
   padding: 20px 0 28px;
@@ -79,7 +192,7 @@
 
 @media (min-width: 861px) {
   .school-hero {
-    padding: 42px 0 48px;
+    padding: 32px 0 48px;
   }
 }
 
@@ -178,6 +291,7 @@
 
 .course-card {
   position: relative;
+  scroll-margin-top: 90px;
   background: var(--surface);
   border: 1.5px solid var(--line);
   border-radius: var(--radius-xl);
@@ -377,6 +491,11 @@
   border-color: var(--sky-300);
 }
 
+.course-price-box.is-promo-price {
+  background: linear-gradient(180deg, #e7f6ff 0%, #eefbf5 100%);
+  border: 1.5px solid var(--sky-400);
+}
+
 .course-price-box small {
   font-size: 0.72rem;
   font-weight: 700;
@@ -388,6 +507,58 @@
   font-weight: 800;
   color: var(--ink-900);
   letter-spacing: -0.02em;
+}
+
+.course-price-discount-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+.price-old {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--ink-400);
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+}
+
+.course-price-box .price-new {
+  color: var(--mint-600);
+}
+
+.course-price-note {
+  margin-top: 3px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--sky-700);
+}
+
+.price-old-inline {
+  color: var(--ink-400);
+  text-decoration: line-through;
+  font-weight: 600;
+  margin-right: 4px;
+}
+
+.price-new-inline {
+  color: var(--mint-600);
+}
+
+.compare-price-note {
+  margin-top: 3px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--sky-700);
+  line-height: 1.3;
+}
+
+@media (max-width: 420px) {
+  .course-price-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .course-card-actions {

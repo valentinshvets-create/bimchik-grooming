@@ -13,9 +13,9 @@
   <meta property="og:image" content="https://bimchik.com.ua/images/salon-interior.jpg" />
   <meta name="theme-color" content="#e7f6ff" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="stylesheet" href="/css/tokens.css?v=20" />
-  <link rel="stylesheet" href="/css/client.css?v=20" />
-  <link rel="stylesheet" href="/css/school.css?v=20" />
+  <link rel="stylesheet" href="/css/tokens.css?v=26" />
+  <link rel="stylesheet" href="/css/client.css?v=26" />
+  <link rel="stylesheet" href="/css/school.css?v=26" />
 </head>
 <body class="school-page" id="top">
   <!-- Sticky Header -->
@@ -56,6 +56,31 @@
   </header>
 
   <main>
+    <!-- Top Promo Banner -->
+    <section class="school-promo-wrap" aria-label="Спеціальна пропозиція на навчання">
+      <div class="container">
+        <div class="school-promo-banner" id="school-promo-banner">
+          <div class="school-promo-main">
+            <div class="school-promo-pills">
+              <span class="school-promo-badge">Спецпропозиція</span>
+              <span class="school-promo-start tabular">Початок курсу 11.01.27</span>
+            </div>
+            <p class="school-promo-title">
+              <span>Розширений груповий курс:</span>
+              <s class="school-promo-old tabular">30 000 грн</s>
+              <strong class="school-promo-new tabular">27 000 грн</strong>
+            </p>
+            <p class="school-promo-note">За умови бронювання до 31.12.26</p>
+          </div>
+          <div class="school-promo-cta">
+            <a href="#course-extended" class="btn btn-phone-on-dark btn-sm">
+              Детальніше про курс ↓
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- Hero -->
     <section class="school-hero">
       <div class="container">
@@ -188,11 +213,11 @@
               <div class="course-price-grid">
                 <div class="course-price-box is-primary-price">
                   <small>Груповий (2–3 людини)</small>
-                  <strong class="tabular">20 000 грн</strong>
+                  <strong class="tabular">22 000 грн</strong>
                 </div>
                 <div class="course-price-box">
                   <small>Індивідуальний</small>
-                  <strong class="tabular">28 000 грн</strong>
+                  <strong class="tabular">30 000 грн</strong>
                 </div>
               </div>
 
@@ -217,7 +242,7 @@
             <div class="course-card-head">
               <div class="course-badges">
                 <span class="course-badge-accent">90% практики · Повний старт</span>
-                <span class="salon-badge">Група 2–3 людини / Індивідуально</span>
+                <span class="salon-badge">Початок курсу 11.01.27</span>
               </div>
               <h3 class="course-title">Розширений курс</h3>
               <p class="course-subtitle">Кваліфікація «Молодший майстер»</p>
@@ -257,9 +282,13 @@
 
             <div class="course-pricing">
               <div class="course-price-grid">
-                <div class="course-price-box is-primary-price">
+                <div class="course-price-box is-primary-price is-promo-price">
                   <small>Груповий (2–3 людини)</small>
-                  <strong class="tabular">32 000 грн</strong>
+                  <div class="course-price-discount-row">
+                    <s class="price-old tabular">30 000 грн</s>
+                    <strong class="tabular price-new">27 000 грн</strong>
+                  </div>
+                  <span class="course-price-note">за умови бронювання до 31.12.26</span>
                 </div>
                 <div class="course-price-box">
                   <small>Індивідуальний</small>
@@ -347,8 +376,11 @@
                 </tr>
                 <tr>
                   <td>Вартість (груповий / індив.)</td>
-                  <td class="tabular"><strong>20 000</strong> / <strong>28 000 грн</strong></td>
-                  <td class="tabular"><strong>32 000</strong> / <strong>42 000 грн</strong></td>
+                  <td class="tabular"><strong>22 000</strong> / <strong>30 000 грн</strong></td>
+                  <td class="tabular">
+                    <s class="price-old-inline">30 000</s> <strong class="price-new-inline">27 000</strong> / <strong>42 000 грн</strong>
+                    <div class="compare-price-note">за умови бронювання до 31.12.26</div>
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -499,7 +531,7 @@
     </a>
   </nav>
 
-  <script src="/js/common.js?v=20"></script>
-  <script src="/js/school.js?v=20"></script>
+  <script src="/js/common.js?v=26"></script>
+  <script src="/js/school.js?v=26"></script>
 </body>
 </html>
