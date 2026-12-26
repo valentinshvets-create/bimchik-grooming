@@ -2435,4 +2435,85 @@ describe('BIMCHIK Booking Engine & API Regression Suite', () => {
     assert.equal(pubSlots.status, 200);
     assert.equal(pubSlots.json.slots.find((s) => s.time === '10:00').available, false);
   });
+
+  it('serves shared Admin-style read-only calendar in Groomer cabinet with all groomers, both salon strips, comments, and blocks groomer edits (403)', async () => {
+    // 1. Unauthenticated rejected
+    assert.equal((await req('/api/groomer/calendar')).status, 401);
+
+    // 2. Admin creates a booking for Alina with a client comment on a clean upcoming day
+    const aLogin = await req('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'admin', password: 'bimchik2026' },
+    });
+    assert.equal(aLogin.status, 200);
+    const aCookie = aLogin.setCookie[0].split(';')[0];
+
+    const boot = await req('/api/bootstrap');
+    const alina = boot.json.groomers.find((g) => g.slug === 'alina');
+    const viktoria = boot.json.groomers.find((g) => g.slug === 'viktoria');
+    const calDay = addDays(nextWeekday(4), 49);
+
+    const bkAlina = await req('/api/admin/bookings', {
+      method: 'POST',
+      cookie: aCookie,
+      body: {
+        salonId: 1,
+        groomerId: alina.id,
+        date: calDay,
+        startTime: '10:00',
+        durationMin: 120,
+        breedName: 'Мальтіпу',
+        petName: 'Тедді',
+        clientName: 'Ольга',
+        clientPhone: '+380971112288',
+        clientNotes: 'Боїться фену, не стригти вушка',
+      },
+    });
+    assert.equal(bkAlina.status, 201);
+
+    // 3. Log in as Viktoria (another groomer) and fetch /api/groomer/calendar
+    const gLogin = await req('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'viktoria', password: '1234' },
+    });
+    assert.equal(gLogin.status, 200);
+    const gCookie = gLogin.setCookie[0].split(';')[0];
+
+    const gCalDay = await req(`/api/groomer/calendar?startDate=${calDay}&days=1`, { cookie: gCookie });
+    assert.equal(gCalDay.status, 200);
+    assert.equal(gCalDay.json.readOnly, true);
+    assert.equal(gCalDay.json.currentGroomerId, viktoria.id);
+    assert.equal(gCalDay.json.salons.length, 2, 'Groomer calendar must show both salons');
+    assert.ok(gCalDay.json.groomers.length >= 6, 'Groomer calendar must list all active groomers');
+    assert.equal(gCalDay.json.kpi.expectedRevenue, undefined, 'Groomer calendar must not leak salon revenue');
+    assert.equal(gCalDay.json.kpi.perSalon[0].revenue, undefined, 'Per-salon revenue must be omitted for groomers');
+
+    const dayObj = gCalDay.json.days[0];
+    assert.ok(Array.isArray(dayObj.salonShifts['1']), 'Salon 1 strip must be present');
+    assert.ok(Array.isArray(dayObj.salonShifts['2']), 'Salon 2 strip must be present');
+
+    const visibleAlinaBk = dayObj.bookings.find((b) => b.id === bkAlina.json.booking.id);
+    assert.ok(visibleAlinaBk, 'Viktoria must see Alina booking on the shared calendar');
+    assert.equal(visibleAlinaBk.client_notes, 'Боїться фену, не стригти вушка');
+
+    // Week mode (7 days) also works
+    const gCalWeek = await req(`/api/groomer/calendar?startDate=${calDay}&days=7`, { cookie: gCookie });
+    assert.equal(gCalWeek.status, 200);
+    assert.equal(gCalWeek.json.days.length, 7);
+
+    // 4. Groomer MUST NOT be allowed to edit any booking (403 on both groomer & admin booking edit routes)
+    const editGroomerRoute = await req(`/api/groomer/bookings/${bkAlina.json.booking.id}`, {
+      method: 'PATCH',
+      cookie: gCookie,
+      body: { status: 'completed' },
+    });
+    assert.equal(editGroomerRoute.status, 403, 'Groomer must not be able to edit bookings via PATCH /api/groomer/bookings/:id');
+
+    const editAdminRoute = await req(`/api/admin/bookings/${bkAlina.json.booking.id}`, {
+      method: 'PATCH',
+      cookie: gCookie,
+      body: { status: 'completed' },
+    });
+    assert.equal(editAdminRoute.status, 403, 'Groomer must not be able to edit bookings via /api/admin/bookings/:id');
+  });
 });

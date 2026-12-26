@@ -1277,6 +1277,98 @@ body.panel-page {
   word-break: break-word;
 }
 
+/* Inline booking comment directly visible inside calendar slot */
+.gcal-ev-comment {
+  margin-top: 2px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.36);
+  border-left: 2px solid rgba(255, 255, 255, 0.92);
+  color: #ffffff;
+  font-size: 0.66rem;
+  font-weight: 700;
+  line-height: 1.22;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  flex-shrink: 0;
+  word-break: break-word;
+}
+
+@media (max-width: 600px) {
+  .gcal-ev-contact {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .gcal-ev-comment {
+    font-size: 0.62rem;
+    padding: 2px 4px;
+    -webkit-line-clamp: 2;
+  }
+}
+
+.gcal-event.is-my-slot {
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.92), 0 3px 10px rgba(15, 42, 66, 0.22);
+}
+
+.groomer-shift-compact {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, #0d3a58 0%, #146a9c 100%);
+  color: #ffffff;
+  box-shadow: var(--shadow-xs);
+}
+
+.groomer-shift-compact.is-off {
+  background: linear-gradient(135deg, #475569 0%, #64748b 100%);
+}
+
+.groomer-shift-compact-left {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.groomer-shift-compact-left strong {
+  font-size: 0.9rem;
+  line-height: 1.25;
+}
+
+.groomer-shift-compact-left span {
+  font-size: 0.76rem;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.groomer-shift-compact-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.gcal-readonly-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
 .gcal-ev-sub {
   font-size: 0.66rem;
   font-weight: 700;
@@ -1454,6 +1546,14 @@ body.panel-page {
   line-height: 1.12;
 }
 
+.gcal-shell.is-week .gcal-ev-comment {
+  margin-top: 1px;
+  padding: 1px 3px;
+  font-size: 0.56rem;
+  line-height: 1.14;
+  -webkit-line-clamp: 2;
+}
+
 @media (min-width: 900px) {
   .gcal-shell.is-week .gcal-event {
     border-radius: 6px;
@@ -1464,6 +1564,10 @@ body.panel-page {
   }
   .gcal-shell.is-week .gcal-ev-meta {
     font-size: 0.64rem;
+  }
+  .gcal-shell.is-week .gcal-ev-comment {
+    font-size: 0.61rem;
+    padding: 2px 4px;
   }
 }
 

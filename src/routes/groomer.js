@@ -12,6 +12,7 @@ const {
   intervalsOverlap,
 } = require('../slots');
 const { buildMonthlySheet, upsertMonthlySheetCell } = require('../monthly-sheet');
+const { buildCalendarRange } = require('../calendar');
 
 function createGroomerRouter(db) {
   const router = express.Router();
@@ -23,6 +24,43 @@ function createGroomerRouter(db) {
     }
     return req.user.groomer_id;
   }
+
+  // Shared read-only Google-Calendar view (same board as Admin: all groomers, both salon strips, slots & comments)
+  router.get('/calendar', (req, res) => {
+    const groomerId = resolveGroomerId(req);
+    if (!groomerId) return res.status(400).json({ error: 'Грумера не знайдено' });
+
+    const payload = buildCalendarRange(db, {
+      startDate: req.query.startDate,
+      daysCount: req.query.days,
+      salonFilter: req.query.salonId,
+      includeRevenue: false,
+    });
+
+    const currentGroomer = db.prepare('SELECT * FROM groomers WHERE id = ?').get(groomerId);
+    const focusDate = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.focusDate || ''))
+      ? String(req.query.focusDate)
+      : payload.startDate;
+    const rawShift = getGroomerShiftForDate(db, groomerId, focusDate);
+    let myShift = null;
+    if (rawShift) {
+      const salon = payload.salons.find((s) => Number(s.id) === Number(rawShift.salon_id)) || null;
+      myShift = {
+        ...rawShift,
+        start_time: minutesToTime(rawShift.start_min),
+        end_time: minutesToTime(rawShift.end_min),
+        salon,
+      };
+    }
+
+    res.json({
+      ...payload,
+      readOnly: true,
+      currentGroomerId: groomerId,
+      currentGroomer,
+      myShift,
+    });
+  });
 
   router.get('/day', (req, res) => {
     autoCompleteExpiredBookings(db);
@@ -223,6 +261,9 @@ function createGroomerRouter(db) {
   });
 
   router.patch('/bookings/:id', (req, res) => {
+    if (req.user.role !== 'admin') {
+      return res.status(403).json({ error: 'Редагування записів доступне лише адміністратору' });
+    }
     const groomerId = resolveGroomerId(req);
     const bookingId = Number(req.params.id);
     const existing = db.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId);

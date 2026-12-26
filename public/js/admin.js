@@ -670,7 +670,7 @@
         endHour = Math.max(endHour, Math.ceil(n.end_min / 60));
       }
     }
-    const pxPerHour = isWeek ? 54 : 66;
+    const pxPerHour = isWeek ? 58 : 86;
     const totalHeight = (endHour - startHour) * pxPerHour;
     const gutterWidth = isWeek ? '44px' : '54px';
     const colTemplate = `${gutterWidth} repeat(${days.length}, minmax(0, 1fr))`;
@@ -955,12 +955,18 @@
                 ? '<span class="gcal-ev-badge is-noshow-badge">Скас.</span>'
                 : '';
 
+            const commentText = [ev.client_notes, ev.groomer_notes]
+              .map((s) => String(s || '').trim())
+              .filter(Boolean)
+              .join(' · ');
+
             const tooltipParts = [
               `${ev.start_time}–${ev.end_time}`,
               petLine,
               [ev.client_name, ev.client_phone, ev.client_instagram ? `IG: ${ev.client_instagram}` : '']
                 .filter(Boolean)
                 .join(' · '),
+              commentText ? `Коментар: ${commentText}` : '',
               ev.price_display ? `${ev.price_display}${addonsShort}` : addonsShort.trim(),
               `${ev.groomer_name} (Салон ${salonNum})`,
             ].filter(Boolean);
@@ -975,7 +981,8 @@
                      data-edit-booking="${ev.id}" title="${escapeHtml(tooltip)}">
                   <div class="gcal-ev-title">${escapeHtml(weekTitle)}</div>
                   ${weekSub ? `<div class="gcal-ev-meta">${escapeHtml(weekSub)}</div>` : ''}
-                  ${height >= 58 && ev.price_display ? `<div class="gcal-ev-meta tabular">${escapeHtml(ev.price_display)}</div>` : ''}
+                  ${commentText && height >= 42 ? `<div class="gcal-ev-comment">💬 ${escapeHtml(commentText)}</div>` : ''}
+                  ${height >= 72 && ev.price_display ? `<div class="gcal-ev-meta tabular">${escapeHtml(ev.price_display)}</div>` : ''}
                   ${statusFlagWeek ? `<div style="margin-top:auto;">${statusFlagWeek}</div>` : ''}
                 </div>`;
             }
@@ -985,8 +992,9 @@
                    style="top:${top}px; height:${height}px; left:calc(${leftPct}% + 2px); width:calc(${colWidthPct}% - 4px); --ev-bg:${escapeHtml(bg)};"
                    data-edit-booking="${ev.id}" title="${escapeHtml(tooltip)}">
                 <div class="gcal-ev-title">${escapeHtml(petLine)}</div>
-                ${contactLine ? `<div class="gcal-ev-meta">${escapeHtml(contactLine)}</div>` : ''}
-                ${igBadgeHtml && height >= 84 ? `<div class="gcal-ev-meta">${igBadgeHtml}</div>` : ''}
+                ${commentText ? `<div class="gcal-ev-comment">💬 ${escapeHtml(commentText)}</div>` : ''}
+                ${contactLine ? `<div class="gcal-ev-meta gcal-ev-contact">${escapeHtml(contactLine)}</div>` : ''}
+                ${igBadgeHtml && height >= 96 ? `<div class="gcal-ev-meta">${igBadgeHtml}</div>` : ''}
                 ${ev.price_display || addonsShort ? `<div class="gcal-ev-meta tabular">${escapeHtml(ev.price_display)}${escapeHtml(addonsShort)}</div>` : ''}
                 ${
                   height >= 64
@@ -1330,6 +1338,11 @@
               ${igHtml}
               ${bk.price_display ? `<strong class="tabular">${escapeHtml(bk.price_display)}</strong>` : ''}
             </div>
+            ${
+              bk.client_notes || bk.groomer_notes
+                ? `<div class="b-note-box">💬 <strong>Коментар:</strong> ${escapeHtml([bk.client_notes, bk.groomer_notes].filter(Boolean).join(' · '))}</div>`
+                : ''
+            }
             <div class="b-actions">
               ${bk.status === 'pending' ? `<button type="button" class="btn btn-primary btn-xs" data-quick-confirm="${bk.id}">✓ Підтвердити</button>` : ''}
               <button type="button" class="btn btn-secondary btn-xs" data-edit-booking="${bk.id}">Редагувати / Перенести</button>
